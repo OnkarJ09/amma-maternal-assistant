@@ -4,7 +4,9 @@
 [![Platform](https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Hardware](https://img.shields.io/badge/Hardware-ESP32--S3-E7352C?logo=espressif&logoColor=white)](https://www.espressif.com)
 [![Connectivity](https://img.shields.io/badge/Connectivity-BLE%20%7C%20ThingSpeak%20IoT-00769D)](https://thingspeak.mathworks.com)
-[![Tests](https://img.shields.io/badge/Tests-19%20Passing-brightgreen)](test/)
+[![Tests](https://img.shields.io/badge/Tests-32%20Passing-brightgreen)](test/)
+[![Latest Release](https://img.shields.io/github/v/release/OnkarJ09/amma-maternal-assistant?color=02569B&logo=github)](https://github.com/OnkarJ09/amma-maternal-assistant/releases/latest)
+[![Download APK](https://img.shields.io/badge/Download-Release_APK-success?logo=android&logoColor=white)](https://github.com/OnkarJ09/amma-maternal-assistant/releases/latest)
 
 > **A non-invasive, continuous fetal movement tracking and maternal telemetry suite.**  
 > Designed to pair with a multi-sensor wearable abdominal belt powered by the **ESP32-S3**, AMMA captures objective fetal movement, cancels maternal motion artifacts, and provides expectant mothers and clinicians with date-accurate clinical insights.
@@ -13,6 +15,7 @@
 
 ## 📋 Table of Contents
 
+- [📥 Direct Download (APK)](#-direct-download-apk)
 - [Overview & Vision](#-overview--vision)
 - [System Architecture](#-system-architecture)
 - [Key Features](#-key-features)
@@ -23,6 +26,22 @@
 - [Testing & Quality Assurance](#-testing--quality-assurance)
 - [Project Structure](#-project-structure)
 - [Clinical & Ethical Disclaimer](#-clinical--ethical-disclaimer)
+
+---
+
+## 📥 Direct Download (APK)
+
+Get the latest pre-compiled Android release APK directly from the GitHub Releases page:
+
+[![Download AMMA APK](https://img.shields.io/badge/Download-AMMA_Release_APK-02569B?style=for-the-badge&logo=android&logoColor=white)](https://github.com/OnkarJ09/amma-maternal-assistant/releases/latest)
+
+### Fast Install Steps:
+1. Download **`AMMA-release.apk`** from [**Releases**](https://github.com/OnkarJ09/amma-maternal-assistant/releases/latest).
+2. On your Android phone, open your **Downloads** or **Files** app and tap `AMMA-release.apk`.
+3. If prompted by Android, tap **Settings** and toggle **"Allow from this source"**.
+4. Tap **Install** and launch AMMA.
+
+> **System Compatibility**: Android 5.0+ (Lollipop, API level 21 or newer). Compatible with phone architectures `arm64-v8a`, `armeabi-v7a`, and `x86_64`.
 
 ---
 
@@ -93,8 +112,18 @@ flowchart TD
 * Dedicated 1-hour or 2-hour observation mode with live timer, dynamic interactive kick chart, and **CSV export** for sharing with healthcare professionals.
 
 ### 5. Telemetry Sandbox & Calibration Studio
-* Real-time oscilloscope-style charting with live adjustable threshold sliders for fine-tuning piezoelectric sensitivity and maternal motion rejection.
+* **Independent Dual-Threshold Calibration**: Toggle and adjust the Bilateral Piezo Spike Gate (0–8,000 ADC counts) and Maternal Dynamic Motion Gate (0.05–1.50 m/s²) together or independently.
+* **Flexible Sensor Gating Modes**: Disable either threshold completely to inspect isolated sensor sensitivity or evaluate noisy environments.
 * **Apply Calibration to App**: One-tap synchronization that instantly broadcasts custom tuned thresholds across Overview (live kick gating & Cardiff count) and Trends (visual threshold overlay). Includes factory reset capability.
+
+### 6. Circadian Maternal Rest & Sleep Health
+* **24-Hour Rolling Sleep Cycle**: Tracks maternal rest across a daily 10:00 PM to 10:00 PM next day window, retaining sleep metrics until the next evening's rollover.
+* **Clinical Circadian Window Evaluation**:
+  * **Night Sleep (10:00 PM – 07:00 AM)**: 40% score weight (target 8h to 9h).
+  * **Afternoon Nap (01:00 PM – 03:00 PM)**: 20% score weight (target 1h to 2h).
+  * **Circadian Hygiene Restriction**: Penalty applied for naps extending past 3:30 PM to preserve night sleep onset.
+* **Telemetry Verification**: Analyzes 3-axis gyroscope tranquil stillness (< 0.08 rad/s) and supine resting posture ($A_z \approx 10.68\,\text{m/s}^2$).
+* **Honest Offline Detection**: Intelligently identifies wearable inactivity or stale telemetry (> 4h gap), safely displaying `-- NO DATA` and stale warnings instead of fabricating unrecorded sleep.
 
 ---
 
@@ -202,11 +231,14 @@ AMMA maintains an automated test suite across all architectural layers:
 flutter test
 ```
 
-### Test Coverage Highlights:
-* **`ble_service_test.dart`**: Validates 20-byte binary frame GATT encoding/decoding, hardware scanning states, and connection stream lifecycles.
-* **`kick_history_service_test.dart`**: Ensures strict calendar timestamp gating (verifying 0 kicks today/week when devices have been offline).
+### Test Coverage Highlights (32 Passing Tests):
+* **`maternal_sleep_service_test.dart`**: Validates 10 PM–10 PM circadian rolling cycles, sleep window weights, supine posture detection, and honest offline/stale telemetry handling.
+* **`calibration_flow_test.dart`**: Tests independent threshold disabling/enabling and cross-screen broadcast propagation from Sandbox to Overview.
+* **`monitoring_session_test.dart`**: Validates session durations, kick counting intervals, and RFC-4180 CSV export generation.
 * **`signal_processor_test.dart`**: Tests dual-sensor threshold gating, IMU artifact cancellation, and refractory cooldown.
 * **`thingspeak_service_test.dart`**: Validates JSON feed parsing, network error handling, and field mapping.
+* **`ble_service_test.dart`**: Validates 20-byte binary frame GATT encoding/decoding, hardware scanning states, and connection stream lifecycles.
+* **`kick_history_service_test.dart`**: Ensures strict calendar timestamp gating (verifying 0 kicks today/week when devices have been offline).
 * **`widget_test.dart`**: End-to-end UI rendering, tab navigation, period switching, and scroll interactions.
 
 ---
