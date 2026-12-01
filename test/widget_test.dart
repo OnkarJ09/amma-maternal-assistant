@@ -117,6 +117,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Settings & About'), findsOneWidget);
     expect(find.text('Important Clinical Disclaimer'), findsOneWidget);
+    expect(find.text('Implemented Features (Proto 5)'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Yeshwantrao Chavan College of Engineering (YCCE)'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(
       find.text('Yeshwantrao Chavan College of Engineering (YCCE)'),
       findsOneWidget,
