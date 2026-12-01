@@ -122,6 +122,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // Targeted Observation Session
   MonitoringSession? _activeSession;
 
+  // In-memory AI chatbot session (persists until app is closed)
+  final List<ChatMessage> _chatMessages = [];
+
   @override
   void initState() {
     super.initState();
@@ -349,7 +352,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => AmmaChatSheet(contextSnapshot: snapshot),
+      builder: (ctx) => AmmaChatSheet(
+        contextSnapshot: snapshot,
+        messages: _chatMessages,
+      ),
     );
   }
 

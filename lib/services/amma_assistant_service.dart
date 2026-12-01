@@ -1,7 +1,3 @@
-import 'dart:convert';
-
-import 'package:http/http.dart' as http;
-
 import '../models/activity_reading.dart';
 import '../models/sensor_reading.dart';
 import 'kick_history_service.dart';
@@ -38,17 +34,15 @@ class AmmaContextSnapshot {
   final bool isBleMode;
 }
 
+/// Purely on-device maternal wellness and telemetry assistant.
+/// Uses no external LLM APIs; combines live belt telemetry, circadian timing,
+/// and third-trimester maternal guidance.
 class AmmaAssistantService {
-  AmmaAssistantService({
-    http.Client? client,
-    this.geminiApiKey = const String.fromEnvironment('GEMINI_API_KEY'),
-  }) : _client = client;
-
-  final http.Client? _client;
-  final String geminiApiKey;
+  const AmmaAssistantService();
 
   static const List<String> quickPrompts = [
     "How are my baby's kicks today?",
+    'What should I eat right now?',
     'Summarize my sleep & health score',
     'What is my current posture?',
     'When should I call my doctor?',
@@ -56,88 +50,31 @@ class AmmaAssistantService {
 
   Future<String> reply(
     String userMessage,
-    AmmaContextSnapshot ctx,
-  ) async {
+    AmmaContextSnapshot ctx, {
+    DateTime? now,
+  }) async {
     final trimmed = userMessage.trim();
     if (trimmed.isEmpty) {
-      return 'Please type a question about your kicks, sleep score, posture, or belt telemetry.';
+      return 'Please type a question about your kicks, nutrition, sleep score, posture, or belt telemetry.';
     }
-
-    if (geminiApiKey.isNotEmpty) {
-      try {
-        final cloudReply = await _queryGemini(trimmed, ctx);
-        if (cloudReply != null && cloudReply.isNotEmpty) {
-          return cloudReply;
-        }
-      } catch (_) {
-        // Fall back gracefully to local context-aware assistant
-      }
-    }
-
-    return _localReply(trimmed, ctx);
+    return _localReply(trimmed, ctx, now ?? DateTime.now());
   }
 
-  Future<String?> _queryGemini(
-    String question,
-    AmmaContextSnapshot ctx,
-  ) async {
-    final client = _client ?? http.Client();
-    final shouldClose = _client == null;
-    try {
-      final uri = Uri.https(
-        'generativelanguage.googleapis.com',
-        '/v1beta/models/gemini-2.5-flash:generateContent',
-        {'key': geminiApiKey},
-      );
-
-      final systemContext =
-          'You are AMMA Care Assistant, a concise, reassuring maternal wellness '
-          'assistant for an engineering research prototype. Never diagnose; remind '
-          'users to contact their obstetrician/maternity triage for reduced fetal '
-          'movement or urgent symptoms.\n'
-          'Current telemetry:\n'
-          '- Kicks today: ${ctx.kickSummary.todayKicks}, Past 7d: ${ctx.kickSummary.weekKicks}\n'
-          '- Sleep score: ${ctx.sleepReport.scoreDisplay} (${ctx.sleepReport.clinicalRating})\n'
-          '- In-window points: +${ctx.sleepReport.positivePoints}, Off-hours points: ${ctx.sleepReport.negativePoints}\n'
-          '- Outside-hours sleep: ${ctx.sleepReport.offScheduleSleepHours.toStringAsFixed(1)}h\n'
-          '- Latest posture/activity: ${ctx.latestActivity?.activity.displayLabel ?? ctx.sleepReport.currentActivityState}';
-
-      final response = await client
-          .post(
-            uri,
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'contents': [
-                {
-                  'parts': [
-                    {'text': '$systemContext\n\nUser question: $question'},
-                  ],
-                },
-              ],
-            }),
-          )
-          .timeout(const Duration(seconds: 10));
-
-      if (response.statusCode != 200) return null;
-      final decoded = jsonDecode(response.body);
-      final candidates = decoded['candidates'] as List?;
-      final text = candidates?.first?['content']?['parts']?.first?['text'];
-      return text is String ? text.trim() : null;
-    } finally {
-      if (shouldClose) client.close();
-    }
-  }
-
-  String _localReply(String message, AmmaContextSnapshot ctx) {
+  String _localReply(String message, AmmaContextSnapshot ctx, DateTime now) {
     final q = message.toLowerCase();
 
     // 1. Urgent / Red-flag symptoms always take highest priority
     if (_containsAny(q, [
       'bleed',
-      'pain',
-      'cramp',
+      'severe pain',
+      'sharp pain',
       'fever',
       'dizzy',
+      'vision',
+      'blurry',
+      'headache',
+      'water broke',
+      'fluid leak',
       'reduced',
       'stopped moving',
       'no movement',
@@ -146,11 +83,62 @@ class AmmaAssistantService {
       'hospital',
       'call',
     ])) {
-      return 'If you notice a significant reduction or sudden stop in your baby\'s movements, vaginal bleeding, severe abdominal pain, fever, or fluid leakage, contact your obstetrician, midwife, or maternity emergency triage immediately.\n\n'
+      return 'If you notice a significant reduction or sudden stop in your baby\'s movements, vaginal bleeding, severe abdominal pain, fever, blurred vision, sudden facial/hand swelling, or fluid leakage, contact your obstetrician, midwife, or maternity emergency triage immediately.\n\n'
           'AMMA is a research prototype and should never replace clinical assessment or your own perception of fetal movement.';
     }
 
-    // 2. Kick count / fetal movement queries
+    // 2. Nutrition / Eating / Hydration (time-of-day aware)
+    if (_containsAny(q, [
+      'eat',
+      'food',
+      'snack',
+      'meal',
+      'hungry',
+      'diet',
+      'breakfast',
+      'lunch',
+      'dinner',
+      'nutrition',
+      'drink',
+      'water',
+      'hydrat',
+      'coffee',
+      'tea',
+      'caffeine',
+    ])) {
+      return _nutritionReply(now, ctx);
+    }
+
+    // 3. Heartburn / Acid Reflux / Nausea
+    if (_containsAny(q, ['heartburn', 'reflux', 'acidity', 'nausea', 'vomit', 'indigestion'])) {
+      final lyingNote = ctx.latestActivity?.activity == MaternalActivity.lying
+          ? 'Since you are currently lying down, propping your upper body slightly or resting on your left side can also ease reflux.\n\n'
+          : '';
+      return '${lyingNote}Third-Trimester Reflux & Nausea Tips:\n'
+          '• Eat smaller, more frequent meals rather than large ones.\n'
+          '• Stay upright for 30–45 minutes after eating before lying flat.\n'
+          '• Favor bland, low-acid foods (oatmeal, banana, plain yogurt, crackers, ginger tea) and avoid spicy, fried, or citrus foods late in the evening.\n'
+          '• Ask your obstetrician before taking any antacids.';
+    }
+
+    // 4. Back pain / Swelling / Leg cramps / Comfort
+    if (_containsAny(q, ['back', 'cramp', 'swell', 'ache', 'tired', 'fatigue', 'comfort', 'pillow'])) {
+      return 'Third-Trimester Comfort Tips:\n'
+          '• Rest on your left side with a pillow between your knees and under your belly to relieve lower-back pressure.\n'
+          '• Elevate your feet when sitting and stay hydrated to help reduce mild ankle swelling.\n'
+          '• Gentle calf stretches before bed can help prevent leg cramps.\n\n'
+          'Note: Sudden swelling in your face or hands, or severe one-sided leg pain, should be checked by your doctor right away.';
+    }
+
+    // 5. Contractions / Braxton Hicks
+    if (_containsAny(q, ['contraction', 'braxton', 'tightening', 'labor'])) {
+      return 'Braxton Hicks vs. True Labor:\n'
+          '• Braxton Hicks are usually irregular, mild tightenings that often ease if you change position, rest, or drink water.\n'
+          '• True labor contractions grow progressively stronger, closer together, and more regular over time.\n\n'
+          'If contractions become regular (e.g., every 5–10 minutes), painful, or are accompanied by fluid leakage or bleeding, call your maternity team.';
+    }
+
+    // 6. Kick count / fetal movement queries
     if (_containsAny(q, ['kick', 'movement', 'fetal', 'baby', 'cardiff', 'count'])) {
       final k = ctx.kickSummary;
       return 'Fetal Movement Summary:\n'
@@ -161,7 +149,7 @@ class AmmaAssistantService {
           'Clinical guide (Cardiff Count-to-Ten): 10 distinct movements within 2 hours during an active window is generally reassuring. If movements feel noticeably reduced, contact your doctor right away.';
     }
 
-    // 3. Sleep & health score queries
+    // 7. Sleep & health score queries
     if (_containsAny(q, ['sleep', 'nap', 'rest', 'score', 'health', 'outside', 'night'])) {
       final s = ctx.sleepReport;
       if (!s.hasData) {
@@ -179,7 +167,7 @@ class AmmaAssistantService {
           'Tip: Sleeping within 10 PM – 7 AM and 1 PM – 3 PM earns positive points, while sleeping outside those hours deducts points.';
     }
 
-    // 4. Posture / activity classification queries
+    // 8. Posture / activity classification queries
     if (_containsAny(q, ['posture', 'activity', 'lying', 'sitting', 'standing', 'walking', 'moving'])) {
       final act = ctx.latestActivity;
       if (act != null) {
@@ -192,7 +180,7 @@ class AmmaAssistantService {
       return 'Current state: ${ctx.sleepReport.currentActivityState} (Posture: ${ctx.sleepReport.posture}). No recent Channel 3604886 classification feed is loaded yet.';
     }
 
-    // 5. Hardware / sensor / connection queries
+    // 9. Hardware / sensor / connection queries
     if (_containsAny(q, ['sensor', 'belt', 'ble', 'thingspeak', 'channel', 'device', 'piezo'])) {
       final r = ctx.latestReading;
       return 'Telemetry Pipeline:\n'
@@ -202,11 +190,40 @@ class AmmaAssistantService {
     }
 
     // Default helpful overview
-    return 'Hi! I\'m AMMA Care Assistant. Here\'s your current snapshot:\n'
+    return 'Hi! I\'m AMMA Care Assistant (on-device). Here\'s your current snapshot:\n'
         '• Today\'s Kicks: ${ctx.kickSummary.todayKicks} (7d: ${ctx.kickSummary.weekKicks})\n'
         '• Sleep Health Score: ${ctx.sleepReport.scoreDisplay}\n'
         '• Activity: ${ctx.latestActivity?.activity.displayLabel ?? ctx.sleepReport.currentActivityState}\n\n'
-        'Ask me about your kick count, sleep score, outside-hours sleep, posture, or when to contact your doctor.';
+        'You can ask me about your kick count, what to eat right now, sleep score, posture, heartburn/back comfort, or when to call your doctor.';
+  }
+
+  String _nutritionReply(DateTime now, AmmaContextSnapshot ctx) {
+    final h = now.hour;
+    final timeBucket = h >= 21 || h < 5
+        ? 'late evening / bedtime'
+        : (h < 11
+            ? 'morning'
+            : (h < 16 ? 'afternoon' : 'evening'));
+
+    final suggestions = switch (timeBucket) {
+      'late evening / bedtime' =>
+        '• Light, reflux-friendly bedtime snacks: warm milk or plain yogurt with a few oats/almonds, a banana, whole-grain crackers with peanut butter, or a small bowl of oatmeal.\n'
+            '• Avoid heavy, spicy, fried, or sugary foods and caffeine right before sleep so you don\'t trigger heartburn or disrupt your 10 PM – 7 AM sleep window.',
+      'morning' =>
+        '• Balanced breakfast ideas: oats or whole-grain toast with eggs or paneer/tofu, yogurt with berries/nuts, or idli/poha with veggies for steady energy and iron/folate.',
+      'afternoon' =>
+        '• Steady-energy lunch/snack ideas: dal/lentils, leafy greens, whole grains, grilled protein, curd/yogurt, and a handful of nuts or fresh fruit.',
+      _ =>
+        '• Light evening snack/dinner ideas: vegetable soup, roasted chickpeas, fruit with nuts, or a balanced plate with protein, fiber, and complex carbs.',
+    };
+
+    final postureTip = ctx.latestActivity?.activity == MaternalActivity.lying
+        ? '\n• Since you are currently lying down, sit upright for 20–30 minutes after eating to help prevent acid reflux.'
+        : '';
+
+    return 'Nutrition Suggestion ($timeBucket):\n'
+        '$suggestions$postureTip\n'
+        '• Stay hydrated with small sips of water, and follow any personalized diet plan from your obstetrician (especially if managing gestational diabetes or anemia).';
   }
 
   static bool _containsAny(String text, List<String> keywords) {

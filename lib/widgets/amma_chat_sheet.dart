@@ -7,10 +7,12 @@ class AmmaChatSheet extends StatefulWidget {
   const AmmaChatSheet({
     super.key,
     required this.contextSnapshot,
+    this.messages,
     this.assistantService,
   });
 
   final AmmaContextSnapshot contextSnapshot;
+  final List<ChatMessage>? messages;
   final AmmaAssistantService? assistantService;
 
   @override
@@ -27,23 +29,26 @@ class _AmmaChatSheetState extends State<AmmaChatSheet> {
   late final AmmaAssistantService _assistant;
   final TextEditingController _controller = TextEditingController();
   final ScrollController _scrollController = ScrollController();
-  final List<ChatMessage> _messages = [];
+  late final List<ChatMessage> _messages;
   bool _sending = false;
 
   @override
   void initState() {
     super.initState();
-    _assistant = widget.assistantService ?? AmmaAssistantService();
-    _messages.add(
-      ChatMessage(
-        text: 'Hi! I\'m AMMA Care Assistant. Ask me about your kicks today '
-            '(${widget.contextSnapshot.kickSummary.todayKicks}), sleep health '
-            '(${widget.contextSnapshot.sleepReport.scoreDisplay}), posture, or '
-            'when to contact your doctor.',
-        isUser: false,
-        timestamp: DateTime.now(),
-      ),
-    );
+    _assistant = widget.assistantService ?? const AmmaAssistantService();
+    _messages = widget.messages ?? [];
+    if (_messages.isEmpty) {
+      _messages.add(
+        ChatMessage(
+          text: 'Hi! I\'m AMMA Care Assistant. Ask me about your kicks today '
+              '(${widget.contextSnapshot.kickSummary.todayKicks}), sleep health '
+              '(${widget.contextSnapshot.sleepReport.scoreDisplay}), posture, or '
+              'when to contact your doctor.',
+          isUser: false,
+          timestamp: DateTime.now(),
+        ),
+      );
+    }
   }
 
   @override

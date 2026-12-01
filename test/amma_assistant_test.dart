@@ -7,6 +7,7 @@ import 'package:amma_app/services/kick_history_service.dart';
 import 'package:amma_app/services/maternal_sleep_service.dart';
 import 'package:amma_app/services/sleep_history_service.dart';
 import 'package:amma_app/services/thingspeak_service.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -14,7 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('AmmaAssistantService', () {
-    final assistant = AmmaAssistantService();
+    const assistant = AmmaAssistantService();
     final ctx = AmmaContextSnapshot(
       kickSummary: const KickHistorySummary(
         todayKicks: 6,
@@ -48,10 +49,18 @@ void main() {
       isBleMode: false,
     );
 
-    test('answers kick, sleep, posture, and urgent safety queries', () async {
+    test('answers kick, sleep, nutrition, posture, and urgent safety queries', () async {
       final kickReply = await assistant.reply("How are my baby's kicks today?", ctx);
       expect(kickReply, contains('Today: 6 candidate kicks'));
       expect(kickReply, contains('Past 7 days: 42 kicks'));
+
+      final foodReply = await assistant.reply(
+        'what should I eat at this hour?',
+        ctx,
+        now: DateTime(2026, 12, 1, 22, 54),
+      );
+      expect(foodReply, contains('late evening / bedtime'));
+      expect(foodReply, contains('reflux-friendly'));
 
       final sleepReply = await assistant.reply('Summarize my sleep score', ctx);
       expect(sleepReply, contains('Health Score: 98'));
@@ -83,6 +92,14 @@ void main() {
     expect(find.text('AMMA Care Assistant'), findsOneWidget);
 
     await tester.tap(find.text("How are my baby's kicks today?"));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Fetal Movement Summary:'), findsOneWidget);
+
+    // Close chat sheet and reopen: previous messages should still be there
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('AMMA AI'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Fetal Movement Summary:'), findsOneWidget);
