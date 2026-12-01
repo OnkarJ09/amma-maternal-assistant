@@ -181,5 +181,73 @@ void main() {
       expect(report.points[1].isMotherResting, isTrue);
       expect(report.points[1].isCandidateKick, isTrue);
     });
+
+    test('counts one combined kick for a single tap spanning both PL and PR', () {
+      final now = DateTime(2026, 12, 1, 10, 0, 0);
+      final readings = [
+        SensorReading(
+          entryId: 1,
+          timestamp: now,
+          plRaw: 1000.0,
+          prRaw: 1000.0,
+          mlMagnitude: 9.80,
+        ),
+        SensorReading(
+          entryId: 2,
+          timestamp: now.add(const Duration(seconds: 1)),
+          plRaw: 4500.0, // PL spikes
+          prRaw: 1100.0,
+          mlMagnitude: 9.80,
+        ),
+        SensorReading(
+          entryId: 3,
+          timestamp: now.add(const Duration(milliseconds: 1400)), // 400ms later PR rings from same tap
+          plRaw: 1100.0,
+          prRaw: 4600.0, // PR spikes
+          mlMagnitude: 9.80,
+        ),
+      ];
+
+      final report = processor.analyzeReadings(
+        readings,
+        piezoThreshold: 1800.0,
+        maternalMotionThreshold: 0.35,
+      );
+
+      expect(report.candidateKickCount, equals(1));
+      expect(report.rejectedArtifactCount, equals(1));
+      expect(report.points[2].rejectionReason, contains('Refractory window'));
+    });
+
+    test('combines moderate simultaneous PL and PR deflections into one kick', () {
+      final now = DateTime(2026, 12, 1, 10, 0, 0);
+      final readings = [
+        SensorReading(
+          entryId: 1,
+          timestamp: now,
+          plRaw: 1000.0,
+          prRaw: 1000.0,
+          mlMagnitude: 9.80,
+        ),
+        SensorReading(
+          entryId: 2,
+          timestamp: now.add(const Duration(seconds: 1)),
+          // Each channel delta alone (~1400 * 0.85 = 1190) is below 1600,
+          // but combined sqrt(1190^2 + 1190^2) ~= 1683 exceeds 1600.
+          plRaw: 2400.0,
+          prRaw: 2400.0,
+          mlMagnitude: 9.80,
+        ),
+      ];
+
+      final report = processor.analyzeReadings(
+        readings,
+        piezoThreshold: 1600.0,
+        maternalMotionThreshold: 0.35,
+      );
+
+      expect(report.candidateKickCount, equals(1));
+      expect(report.points[1].effectiveSpike, greaterThan(1600.0));
+    });
   });
 }

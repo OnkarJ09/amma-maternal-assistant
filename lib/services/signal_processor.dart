@@ -73,9 +73,9 @@ class SignalProcessor {
   const SignalProcessor();
 
   /// Evaluates sensor readings using the dual-sensor gating rule:
-  /// 1. Bilateral Piezo transient (max(PL, PR)) exceeds [piezoThreshold]
+  /// 1. Combined bilateral piezo deflection sqrt(PL^2 + PR^2) exceeds [piezoThreshold]
   /// 2. Mother dynamic motion (|accel(t) - rolling_baseline|) is below [maternalMotionThreshold]
-  /// 3. Minimum 2-second refractory inter-kick interval
+  /// 3. Minimum 2-second refractory inter-kick interval across both channels
   SignalAnalysisReport analyzeReadings(
     List<SensorReading> readings, {
     double piezoThreshold = 1800.0,
@@ -126,7 +126,10 @@ class SignalProcessor {
       final filteredPl = enableFiltering ? highPassedPl.abs() : rawPl;
       final filteredPr = enableFiltering ? highPassedPr.abs() : rawPr;
 
-      final effectiveSpike = max(filteredPl, filteredPr);
+      // Combine Left (PL) and Right (PR) piezo channels into one bilateral magnitude
+      // so a single physical tap spanning both sensors triggers one combined event.
+      final effectiveSpike =
+          sqrt(filteredPl * filteredPl + filteredPr * filteredPr);
       final dominantChannel =
           filteredPl >= filteredPr ? PiezoChannel.left : PiezoChannel.right;
 
@@ -157,7 +160,7 @@ class SignalProcessor {
             rejectionReason =
                 'Mother active (${dynamicMotion.toStringAsFixed(2)} m/s² > ${maternalMotionThreshold.toStringAsFixed(2)})';
           } else if (lastCandidateKickTime != null &&
-              r.timestamp.difference(lastCandidateKickTime).inSeconds < 2) {
+              r.timestamp.difference(lastCandidateKickTime).inMilliseconds < 2000) {
             rejectedArtifacts++;
             rejectionReason = 'Refractory window (< 2s inter-kick)';
           } else {
@@ -180,7 +183,7 @@ class SignalProcessor {
         final isSpike = effectiveSpike >= piezoThreshold;
         if (isSpike) {
           if (lastCandidateKickTime != null &&
-              r.timestamp.difference(lastCandidateKickTime).inSeconds < 2) {
+              r.timestamp.difference(lastCandidateKickTime).inMilliseconds < 2000) {
             rejectedArtifacts++;
             rejectionReason = 'Refractory window (< 2s inter-kick)';
           } else {

@@ -88,6 +88,7 @@ constexpr float BASELINE_ALPHA = 0.01f;
 
 constexpr uint16_t EVENT_CONFIRM_SAMPLES = 2;
 constexpr uint32_t EVENT_REFRACTORY_MS = 500;
+constexpr uint32_t COMBINED_REFRACTORY_MS = 1500;
 constexpr uint32_t EVENT_WINDOW_MS = 250;
 
 }  // namespace cfg
@@ -120,6 +121,7 @@ struct SensorFrame {
 
 struct EventDetector {
   float baseline = 0.0f;
+  float lastMagnitude = 0.0f;
   float residualPeak = 0.0f;
 
   uint16_t aboveCount = 0;
@@ -138,6 +140,7 @@ struct EventDetector {
 
     if (!initialized) {
       baseline = raw;
+      lastMagnitude = 0.0f;
       initialized = true;
       return;
     }
@@ -146,6 +149,7 @@ struct EventDetector {
         static_cast<float>(raw) - baseline;
 
     const float magnitude = fabsf(residual);
+    lastMagnitude = magnitude;
 
     if (!active) {
       // Slow baseline tracking.
@@ -219,6 +223,9 @@ uint32_t lastOledMs = 0;
 
 uint32_t combinedEventCount = 0;
 uint32_t lastCombinedEventMs = 0;
+uint16_t combinedAboveCount = 0;
+bool combinedActive = false;
+uint32_t combinedEventStartMs = 0;
 
 bool maternalMotionFlag = false;
 
@@ -781,21 +788,36 @@ void loop() {
         Serial.println(rightDetector.residualPeak);
       }
 
-      // Merge left/right triggers within 300 ms.
-      // This is a mechanical-event candidate count,
-      // not a validated fetal-kick count.
+      // Combine left and right piezo residuals into a single bilateral magnitude
+      // so one physical tap spanning both piezos counts as one combined event.
+      const float combinedMagnitude = hypotf(
+          leftDetector.lastMagnitude,
+          rightDetector.lastMagnitude
+      );
 
-      if (leftDetector.eventFlag ||
-          rightDetector.eventFlag) {
+      if (!combinedActive) {
+        if (combinedMagnitude >= cfg::EVENT_THRESHOLD_COUNTS) {
+          if (combinedAboveCount == 0) {
+            combinedEventStartMs = frame.t_ms;
+          }
+          if (combinedAboveCount < 65535) {
+            ++combinedAboveCount;
+          }
 
-        if (lastCombinedEventMs == 0 ||
-            frame.t_ms - lastCombinedEventMs > 300) {
-
-          ++combinedEventCount;
-          lastCombinedEventMs = frame.t_ms;
+          if (combinedAboveCount >= cfg::EVENT_CONFIRM_SAMPLES &&
+              (lastCombinedEventMs == 0 ||
+               frame.t_ms - lastCombinedEventMs >= cfg::COMBINED_REFRACTORY_MS)) {
+            combinedActive = true;
+            ++combinedEventCount;
+            lastCombinedEventMs = frame.t_ms;
+            combinedEventThisInterval = true;
+          }
+        } else {
+          combinedAboveCount = 0;
         }
-
-        combinedEventThisInterval = true;
+      } else if (frame.t_ms - combinedEventStartMs >= cfg::EVENT_WINDOW_MS) {
+        combinedActive = false;
+        combinedAboveCount = 0;
       }
     }
   }
