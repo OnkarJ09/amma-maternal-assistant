@@ -929,18 +929,14 @@ class MaternalSleepService {
         title: title,
         fromTime: fallbackFrom,
         toTime: fallbackTo,
-        inBedDurationHours: fallbackInBedHours,
-        actualSleepDurationHours: double.parse(
-          (fallbackInBedHours * (channelStillness / 100.0)).toStringAsFixed(2),
-        ),
-        gyroStillnessPercent: double.parse(channelStillness.toStringAsFixed(1)),
-        isActuallySleeping: channelStillness >= 75.0,
-        statusLabel: channelStillness >= 75.0
-            ? 'Confirmed Asleep (${channelStillness.toStringAsFixed(1)}% Still)'
-            : 'Awake / Active Movement',
+        inBedDurationHours: 0.0,
+        actualSleepDurationHours: 0.0,
+        gyroStillnessPercent: 0.0,
+        isActuallySleeping: false,
+        statusLabel: 'No Data Recorded',
         posture: channelPosture,
         postureAz: channelAz,
-        tossAndTurnShifts: title == 'Night Sleep' ? 28 : 4,
+        tossAndTurnShifts: 0,
         hasRecordedData: false,
       );
     }

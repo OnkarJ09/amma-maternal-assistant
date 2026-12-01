@@ -52,6 +52,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // 1. Initial State on Overview: Dual-sensor calibrated
+    await tester.scrollUntilVisible(find.text('Calibrated'), 200);
     expect(find.text('Calibrated'), findsOneWidget);
     expect(
       find.text('Gate: Dual-Sensor • Δa < 0.35 m/s² • max(PL,PR) > 1800 ADC'),

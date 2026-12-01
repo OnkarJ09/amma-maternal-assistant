@@ -10,6 +10,7 @@ import '../models/monitoring_session.dart';
 import '../models/sensor_reading.dart';
 import '../services/calibration_service.dart';
 import '../services/signal_processor.dart';
+import '../services/sleep_history_service.dart';
 
 class TrendsScreen extends StatefulWidget {
   const TrendsScreen({
@@ -32,6 +33,7 @@ class TrendsScreen extends StatefulWidget {
 class _TrendsScreenState extends State<TrendsScreen> {
   int _sampleCount = 30;
   bool _showFilteredPiezo = true;
+  int _activityLogLimit = 15; // 0 = All
 
   CalibrationService get _calibration =>
       widget.calibrationService ?? CalibrationService.instance;
@@ -40,6 +42,11 @@ class _TrendsScreenState extends State<TrendsScreen> {
   void initState() {
     super.initState();
     _calibration.addListener(_onCalibrationChanged);
+    SleepHistoryService.instance
+        .getLogLimit(SleepHistoryService.activityLogLimitKey, defaultValue: 15)
+        .then((val) {
+      if (mounted) setState(() => _activityLogLimit = val);
+    });
   }
 
   @override
@@ -581,7 +588,7 @@ class _TrendsScreenState extends State<TrendsScreen> {
                     ],
                   ),
                 ),
-                if (latest != null)
+                if (latest != null) ...[
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
@@ -601,6 +608,35 @@ class _TrendsScreenState extends State<TrendsScreen> {
                       ),
                     ),
                   ),
+                  const SizedBox(width: 8),
+                ],
+                DropdownButton<int>(
+                  value: const [10, 15, 30, 50, 0].contains(_activityLogLimit)
+                      ? _activityLogLimit
+                      : 15,
+                  isDense: true,
+                  underline: const SizedBox.shrink(),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF183A36),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 10, child: Text('10')),
+                    DropdownMenuItem(value: 15, child: Text('15')),
+                    DropdownMenuItem(value: 30, child: Text('30')),
+                    DropdownMenuItem(value: 50, child: Text('50')),
+                    DropdownMenuItem(value: 0, child: Text('All')),
+                  ],
+                  onChanged: (val) {
+                    if (val == null) return;
+                    setState(() => _activityLogLimit = val);
+                    SleepHistoryService.instance.setLogLimit(
+                      SleepHistoryService.activityLogLimitKey,
+                      val,
+                    );
+                  },
+                ),
               ],
             ),
             const Divider(height: 20),
@@ -615,7 +651,10 @@ class _TrendsScreenState extends State<TrendsScreen> {
                 ),
               )
             else
-              ...logs.take(15).map((entry) {
+              ...(_activityLogLimit == 0
+                      ? logs
+                      : logs.take(_activityLogLimit))
+                  .map((entry) {
                 final time = DateFormat('MMM d, h:mm:ss a').format(entry.timestamp);
                 final isLying = entry.activity == MaternalActivity.lying;
                 final isMotion = entry.maternalMotionFlag || entry.activity.isActiveMotion;

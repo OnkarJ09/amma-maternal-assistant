@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../models/sensor_reading.dart';
 import '../services/calibration_service.dart';
 import '../services/signal_processor.dart';
+import '../services/sleep_history_service.dart';
 
 class SandboxScreen extends StatefulWidget {
   const SandboxScreen({
@@ -30,6 +31,7 @@ class _SandboxScreenState extends State<SandboxScreen> {
   late bool _enableFiltering;
   late bool _enablePiezoGate;
   late bool _enableMotionGate;
+  int _eventLogLimit = 10; // 0 = All
 
   CalibrationService get _calibration =>
       widget.calibrationService ?? CalibrationService.instance;
@@ -56,6 +58,11 @@ class _SandboxScreenState extends State<SandboxScreen> {
     _enablePiezoGate = _calibration.enablePiezoGate;
     _enableMotionGate = _calibration.enableMotionGate;
     _calibration.addListener(_onCalibrationChanged);
+    SleepHistoryService.instance
+        .getLogLimit(SleepHistoryService.sandboxLogLimitKey, defaultValue: 10)
+        .then((val) {
+      if (mounted) setState(() => _eventLogLimit = val);
+    });
   }
 
   @override
@@ -1037,8 +1044,35 @@ class _SandboxScreenState extends State<SandboxScreen> {
                   ),
                 ),
                 Text(
-                  '${events.length} detected spikes',
+                  '${events.length} spikes',
                   style: const TextStyle(fontSize: 11.5, color: Color(0xFF73827D)),
+                ),
+                const SizedBox(width: 8),
+                DropdownButton<int>(
+                  value: const [10, 20, 50, 0].contains(_eventLogLimit)
+                      ? _eventLogLimit
+                      : 10,
+                  isDense: true,
+                  underline: const SizedBox.shrink(),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF183A36),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 10, child: Text('10')),
+                    DropdownMenuItem(value: 20, child: Text('20')),
+                    DropdownMenuItem(value: 50, child: Text('50')),
+                    DropdownMenuItem(value: 0, child: Text('All')),
+                  ],
+                  onChanged: (val) {
+                    if (val == null) return;
+                    setState(() => _eventLogLimit = val);
+                    SleepHistoryService.instance.setLogLimit(
+                      SleepHistoryService.sandboxLogLimitKey,
+                      val,
+                    );
+                  },
                 ),
               ],
             ),
@@ -1054,7 +1088,10 @@ class _SandboxScreenState extends State<SandboxScreen> {
                 ),
               )
             else
-              ...events.take(8).map((e) {
+              ...(_eventLogLimit == 0
+                      ? events
+                      : events.take(_eventLogLimit))
+                  .map((e) {
                 final time = DateFormat('h:mm:ss a').format(e.timestamp);
                 final sensorLabel = e.dominantChannel == PiezoChannel.left ? 'Left (PL)' : 'Right (PR)';
                 return Padding(

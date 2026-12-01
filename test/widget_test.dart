@@ -56,13 +56,14 @@ void main() {
 
     // Initial tab is Overview
     expect(find.text('Maternal Telemetry'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Fetal Movement Activity'), 200);
     expect(find.text('Fetal Movement Activity'), findsOneWidget);
     expect(find.text('Today'), findsWidgets);
     expect(find.text('Past Week'), findsOneWidget);
     expect(find.text('Past Month'), findsOneWidget);
 
-    // Scroll down so Kick Activity tabs are fully visible above bottom NavigationBar
-    await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+    // Ensure 'Past Week' tab is visible before tapping
+    await tester.scrollUntilVisible(find.text('Past Week'), 200);
     await tester.pumpAndSettle();
 
     // Tap 'Past Week' tab

@@ -10,6 +10,7 @@ import '../models/sensor_reading.dart';
 import '../services/calibration_service.dart';
 import '../services/kick_history_service.dart';
 import '../services/maternal_sleep_service.dart';
+import '../services/sleep_history_service.dart';
 
 class OverviewScreen extends StatefulWidget {
   const OverviewScreen({
@@ -50,6 +51,7 @@ class OverviewScreen extends StatefulWidget {
 class _OverviewScreenState extends State<OverviewScreen> {
   final KickHistoryService _historyService = KickHistoryService();
   KickHistoryPeriod _selectedPeriod = KickHistoryPeriod.day;
+  SleepHistoryPeriod _selectedSleepPeriod = SleepHistoryPeriod.today;
 
   CalibrationService get _calibration =>
       widget.calibrationService ?? CalibrationService.instance;
@@ -58,6 +60,9 @@ class _OverviewScreenState extends State<OverviewScreen> {
   void initState() {
     super.initState();
     _calibration.addListener(_onCalibrationChanged);
+    SleepHistoryService.instance.load().then((_) {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
@@ -690,6 +695,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
           children: [
             // Header Row
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
                   width: 36,
@@ -701,11 +707,11 @@ class _OverviewScreenState extends State<OverviewScreen> {
                   child: const Icon(Icons.bedtime_rounded, color: Color(0xFF4F46E5), size: 20),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      const Text(
                         'Maternal Rest & Sleep Health',
                         style: TextStyle(
                           fontSize: 16,
@@ -714,46 +720,63 @@ class _OverviewScreenState extends State<OverviewScreen> {
                           letterSpacing: -0.2,
                         ),
                       ),
-                      SizedBox(height: 2),
-                      Text(
-                        'Longitudinal telemetry from Channels 3465279 & 3604886',
-                        style: TextStyle(fontSize: 11.5, color: muted),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: report.isStale ? const Color(0xFFFEF3C7) : const Color(0xFFF0FDF4),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: report.isStale ? const Color(0xFFFDE68A) : const Color(0xFFBBF7D0),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        report.isStale ? Icons.cloud_off_rounded : Icons.cloud_done_rounded,
-                        size: 12,
-                        color: report.isStale ? const Color(0xFFD97706) : const Color(0xFF16A34A),
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        report.sourceLabel,
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          color: report.isStale ? const Color(0xFFB45309) : const Color(0xFF15803D),
-                        ),
+                      const SizedBox(height: 3),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          const Text(
+                            'Channels 3465279 & 3604886',
+                            style: TextStyle(fontSize: 11.5, color: muted),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: report.isStale
+                                  ? const Color(0xFFFEF3C7)
+                                  : const Color(0xFFF0FDF4),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: report.isStale
+                                    ? const Color(0xFFFDE68A)
+                                    : const Color(0xFFBBF7D0),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  report.isStale
+                                      ? Icons.cloud_off_rounded
+                                      : Icons.cloud_done_rounded,
+                                  size: 11,
+                                  color: report.isStale
+                                      ? const Color(0xFFD97706)
+                                      : const Color(0xFF16A34A),
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  report.sourceLabel,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: report.isStale
+                                        ? const Color(0xFFB45309)
+                                        : const Color(0xFF15803D),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
 
             // Daily 10 PM -> 10 PM Tracking Cycle Window
             Container(
@@ -798,187 +821,229 @@ class _OverviewScreenState extends State<OverviewScreen> {
             ),
             const SizedBox(height: 14),
 
-            // Health Score Meter & Key Breakdown Row
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                // Circular Health Score Meter Gauge
-                SizedBox(
-                  width: 92,
-                  height: 92,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      SizedBox(
-                        width: 92,
-                        height: 92,
-                        child: CircularProgressIndicator(
-                          value: report.hasData && report.healthScore != null
-                              ? (report.healthScore! / 100.0).clamp(0.0, 1.0)
-                              : 0.0,
-                          strokeWidth: 8.5,
-                          backgroundColor: const Color(0xFFE2E8F0),
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            !report.hasData
-                                ? const Color(0xFF94A3B8)
-                                : ((report.healthScore ?? 0) < 0
-                                    ? const Color(0xFFC87565)
-                                    : const Color(0xFF2F776B)),
-                          ),
-                          strokeCap: StrokeCap.round,
-                        ),
-                      ),
-                      Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            report.scoreDisplay,
-                            style: TextStyle(
-                              fontSize: report.hasData ? 26 : 22,
-                              fontWeight: FontWeight.w900,
-                              color: !report.hasData
-                                  ? const Color(0xFF64748B)
+            // Health Score Hero Row (Gauge + Rating + +/- Points)
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAF9),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFE6EBE8)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 82,
+                    height: 82,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        SizedBox(
+                          width: 82,
+                          height: 82,
+                          child: CircularProgressIndicator(
+                            value: report.hasData && report.healthScore != null
+                                ? (report.healthScore! / 100.0).clamp(0.0, 1.0)
+                                : 0.0,
+                            strokeWidth: 8,
+                            backgroundColor: const Color(0xFFE2E8F0),
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              !report.hasData
+                                  ? const Color(0xFF94A3B8)
                                   : ((report.healthScore ?? 0) < 0
                                       ? const Color(0xFFC87565)
-                                      : ink),
-                              height: 1.0,
+                                      : const Color(0xFF2F776B)),
                             ),
+                            strokeCap: StrokeCap.round,
                           ),
-                          Text(
-                            report.hasData ? 'HEALTH' : 'NO DATA',
-                            style: const TextStyle(
-                              fontSize: 8.5,
-                              fontWeight: FontWeight.w700,
-                              color: muted,
-                              letterSpacing: 0.8,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 16),
-
-                // Metrics Breakdown Column
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: report.hasData ? mint : const Color(0xFFFEF3C7),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              report.clinicalRating,
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
-                                color: report.hasData ? teal : const Color(0xFFB45309),
-                              ),
-                            ),
-                          ),
-                          if (report.hasData)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFE6F3EE),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                '+${report.positivePoints} in-window',
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: teal,
-                                ),
-                              ),
-                            ),
-                          if (report.hasData && report.negativePoints < 0)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFEE2E2),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                '${report.negativePoints} off-hours',
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: Color(0xFFC87565),
-                                ),
-                              ),
-                            ),
-                          if (report.hasData)
+                        ),
+                        Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
                             Text(
-                              '• ${report.gyroStillnessPercent.toStringAsFixed(1)}% Still',
-                              style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: muted),
+                              report.scoreDisplay,
+                              style: TextStyle(
+                                fontSize: report.hasData ? 24 : 20,
+                                fontWeight: FontWeight.w900,
+                                color: !report.hasData
+                                    ? const Color(0xFF64748B)
+                                    : ((report.healthScore ?? 0) < 0
+                                        ? const Color(0xFFC87565)
+                                        : ink),
+                                height: 1.0,
+                              ),
                             ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      _buildSleepEpisodeRow(
-                        icon: Icons.bedtime_rounded,
-                        title: 'Night Sleep',
-                        fromTime: report.nightEpisode.fromTime,
-                        toTime: report.nightEpisode.toTime,
-                        inBedDuration: report.nightEpisode.formattedInBedDuration,
-                        actualDuration: report.nightEpisode.formattedActualSleepDuration,
-                        isActuallySleeping: report.nightEpisode.isActuallySleeping,
-                        gyroStillness: report.nightEpisode.gyroStillnessPercent,
-                        hasData: report.nightEpisode.hasRecordedData,
-                        statusBadge: report.nightEpisode.statusLabel,
-                      ),
-                      const SizedBox(height: 6),
-                      _buildSleepEpisodeRow(
-                        icon: Icons.wb_sunny_rounded,
-                        title: 'Afternoon Nap',
-                        fromTime: report.napEpisode.fromTime,
-                        toTime: report.napEpisode.toTime,
-                        inBedDuration: report.napEpisode.formattedInBedDuration,
-                        actualDuration: report.napEpisode.formattedActualSleepDuration,
-                        isActuallySleeping: report.napEpisode.isActuallySleeping,
-                        gyroStillness: report.napEpisode.gyroStillnessPercent,
-                        hasData: report.napEpisode.hasRecordedData,
-                        statusBadge: report.napEpisode.statusLabel,
-                      ),
-                      const SizedBox(height: 5),
-                      _buildSleepDetailRow(
-                        Icons.schedule_rounded,
-                        'Outside Hours',
-                        report.offScheduleEpisode != null &&
-                                report.offScheduleEpisode!.hasRecordedData
-                            ? '${report.offScheduleEpisode!.formattedInBedDuration} (${report.offScheduleEpisode!.formattedWindow})'
-                            : (report.lateSleepHours > 0
-                                ? '${report.lateSleepHours.toStringAsFixed(1)}h'
-                                : (report.hasData ? 'None' : 'None Logged')),
-                        report.negativePoints < 0
-                            ? '${report.negativePoints} pts'
-                            : '+0 pts',
-                      ),
-                      const SizedBox(height: 4),
-                      _buildSleepDetailRow(
-                        Icons.airline_seat_flat_rounded,
-                        'Rest Posture',
-                        report.hasData ? report.posture : 'Offline',
-                        report.hasData
-                            ? 'Az = ${report.postureAz.toStringAsFixed(1)} m/s²'
-                            : 'No Signal',
-                      ),
-                    ],
+                            const SizedBox(height: 2),
+                            Text(
+                              report.hasData ? 'HEALTH' : 'NO DATA',
+                              style: const TextStyle(
+                                fontSize: 8,
+                                fontWeight: FontWeight.w700,
+                                color: muted,
+                                letterSpacing: 0.8,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: !report.hasData
+                                ? const Color(0xFFFEF3C7)
+                                : ((report.healthScore ?? 0) < 0
+                                    ? const Color(0xFFFEE2E2)
+                                    : mint),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            report.clinicalRating,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: !report.hasData
+                                  ? const Color(0xFFB45309)
+                                  : ((report.healthScore ?? 0) < 0
+                                      ? const Color(0xFFC87565)
+                                      : teal),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        if (report.hasData)
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE6F3EE),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  '+${report.positivePoints} in-window',
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: teal,
+                                  ),
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: report.negativePoints < 0
+                                      ? const Color(0xFFFEE2E2)
+                                      : const Color(0xFFF1F5F9),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  report.negativePoints < 0
+                                      ? '${report.negativePoints} off-hours'
+                                      : '0 off-hours',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: report.negativePoints < 0
+                                        ? const Color(0xFFC87565)
+                                        : muted,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          )
+                        else
+                          const Text(
+                            'Wearable offline or no sleep data in current cycle.',
+                            style: TextStyle(fontSize: 11, color: muted),
+                          ),
+                        if (report.hasData) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            'Stillness: ${report.gyroStillnessPercent.toStringAsFixed(1)}% • ${report.currentActivityState}',
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: muted,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
+
+            // Full-width Sleep Episodes & Posture Breakdown
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFEDF1EE)),
+              ),
+              child: Column(
+                children: [
+                  _buildSleepEpisodeRow(
+                    icon: Icons.bedtime_rounded,
+                    title: 'Night Sleep',
+                    fromTime: report.nightEpisode.fromTime,
+                    toTime: report.nightEpisode.toTime,
+                    inBedDuration: report.nightEpisode.formattedInBedDuration,
+                    actualDuration: report.nightEpisode.formattedActualSleepDuration,
+                    isActuallySleeping: report.nightEpisode.isActuallySleeping,
+                    gyroStillness: report.nightEpisode.gyroStillnessPercent,
+                    hasData: report.nightEpisode.hasRecordedData,
+                    statusBadge: report.nightEpisode.statusLabel,
+                  ),
+                  const Divider(height: 12, color: Color(0xFFEDF1EE)),
+                  _buildSleepEpisodeRow(
+                    icon: Icons.wb_sunny_rounded,
+                    title: 'Afternoon Nap',
+                    fromTime: report.napEpisode.fromTime,
+                    toTime: report.napEpisode.toTime,
+                    inBedDuration: report.napEpisode.formattedInBedDuration,
+                    actualDuration: report.napEpisode.formattedActualSleepDuration,
+                    isActuallySleeping: report.napEpisode.isActuallySleeping,
+                    gyroStillness: report.napEpisode.gyroStillnessPercent,
+                    hasData: report.napEpisode.hasRecordedData,
+                    statusBadge: report.napEpisode.statusLabel,
+                  ),
+                  const Divider(height: 12, color: Color(0xFFEDF1EE)),
+                  _buildSleepDetailRow(
+                    Icons.schedule_rounded,
+                    'Outside Hours',
+                    report.offScheduleEpisode != null &&
+                            report.offScheduleEpisode!.hasRecordedData
+                        ? '${report.offScheduleEpisode!.formattedInBedDuration} (${report.offScheduleEpisode!.formattedWindow})'
+                        : (report.lateSleepHours > 0
+                            ? '${report.lateSleepHours.toStringAsFixed(1)}h'
+                            : (report.hasData ? 'None' : 'None Logged')),
+                    report.negativePoints < 0 ? '${report.negativePoints} pts' : '+0 pts',
+                  ),
+                  const SizedBox(height: 6),
+                  _buildSleepDetailRow(
+                    Icons.airline_seat_flat_rounded,
+                    'Rest Posture',
+                    report.hasData ? report.posture : 'Offline',
+                    report.hasData
+                        ? 'Az = ${report.postureAz.toStringAsFixed(1)} m/s²'
+                        : 'No Signal',
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
 
             // Circadian Schedule Distribution Bar
             Text(
@@ -997,24 +1062,38 @@ class _OverviewScreenState extends State<OverviewScreen> {
               borderRadius: BorderRadius.circular(5),
               child: SizedBox(
                 height: 8,
-                child: report.hasData
+                child: report.hasData &&
+                        (report.nightSleepHours > 0 ||
+                            report.napHours > 0 ||
+                            report.offScheduleSleepHours > 0)
                     ? Row(
                         children: [
-                          Expanded(
-                            flex: (report.nightSleepHours * 10).round(),
-                            child: Container(color: teal),
-                          ),
-                          const SizedBox(width: 2),
-                          Expanded(
-                            flex: (report.napHours * 10).round(),
-                            child: Container(color: const Color(0xFF68B0A3)),
-                          ),
+                          if (report.nightSleepHours > 0)
+                            Expanded(
+                              flex: max(1, (report.nightSleepHours * 10).round()),
+                              child: Container(color: teal),
+                            ),
+                          if (report.nightSleepHours > 0 &&
+                              (report.napHours > 0 || report.offScheduleSleepHours > 0))
+                            const SizedBox(width: 2),
+                          if (report.napHours > 0)
+                            Expanded(
+                              flex: max(1, (report.napHours * 10).round()),
+                              child: Container(color: const Color(0xFF68B0A3)),
+                            ),
+                          if (report.napHours > 0 && report.offScheduleSleepHours > 0)
+                            const SizedBox(width: 2),
+                          if (report.offScheduleSleepHours > 0)
+                            Expanded(
+                              flex: max(1, (report.offScheduleSleepHours * 10).round()),
+                              child: Container(color: const Color(0xFFC87565)),
+                            ),
                         ],
                       )
                     : Container(color: const Color(0xFFE2E8F0)),
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Wrap(
               spacing: 12,
               runSpacing: 4,
@@ -1022,7 +1101,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
                 Text(
                   report.hasData
                       ? '● Night: ${report.nightEpisode.formattedWindow} (${report.nightEpisode.formattedInBedDuration})'
-                      : '● Night: 10 PM–7 AM (0h logged • Belt Offline)',
+                      : '● Night: 10 PM–7 AM (0h logged)',
                   style: const TextStyle(fontSize: 10, color: muted),
                 ),
                 Text(
@@ -1032,16 +1111,20 @@ class _OverviewScreenState extends State<OverviewScreen> {
                   style: const TextStyle(fontSize: 10, color: muted),
                 ),
                 Text(
-                  '● Sleep After 3:30 PM: ${report.lateSleepHours > 0 ? "${report.lateSleepHours.toStringAsFixed(1)}h" : "None"}',
+                  '● Outside Hours: ${report.offScheduleSleepHours > 0 ? "${report.offScheduleSleepHours.toStringAsFixed(1)}h (${report.negativePoints} pts)" : "None"}',
                   style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w600,
-                    color: report.lateSleepHours > 0 ? const Color(0xFFD97706) : const Color(0xFF2E7D32),
+                    color: report.negativePoints < 0
+                        ? const Color(0xFFC87565)
+                        : const Color(0xFF2E7D32),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
+            _buildSleepHistorySection(teal, ink, muted),
+            const SizedBox(height: 12),
 
             // Explanatory / Stale Telemetry Warning Note
             Container(
@@ -1077,6 +1160,127 @@ class _OverviewScreenState extends State<OverviewScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildSleepHistorySection(Color teal, Color ink, Color muted) {
+    final stats = SleepHistoryService.instance.getStats(_selectedSleepPeriod);
+    String fmtHours(double hrs) {
+      final h = hrs.floor();
+      final m = ((hrs - h) * 60).round();
+      return '${h}h ${m}m';
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAF9),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE6EBE8)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.calendar_month_rounded, size: 15, color: Color(0xFF475569)),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  'Sleep History (Saved)',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF183A36),
+                  ),
+                ),
+              ),
+              Text(
+                '${stats.daysLogged} ${stats.daysLogged == 1 ? 'day' : 'days'}',
+                style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: muted),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<SleepHistoryPeriod>(
+              segments: const [
+                ButtonSegment(value: SleepHistoryPeriod.today, label: Text('Today', style: TextStyle(fontSize: 11))),
+                ButtonSegment(value: SleepHistoryPeriod.week, label: Text('1 Week', style: TextStyle(fontSize: 11))),
+                ButtonSegment(value: SleepHistoryPeriod.month, label: Text('1 Month', style: TextStyle(fontSize: 11))),
+              ],
+              selected: {_selectedSleepPeriod},
+              onSelectionChanged: (sel) {
+                setState(() => _selectedSleepPeriod = sel.first);
+              },
+              style: const ButtonStyle(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _buildHistoryStatTile(
+                  label: 'In-Window',
+                  value: fmtHours(stats.inWindowHours),
+                  color: teal,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildHistoryStatTile(
+                  label: 'Outside Hours',
+                  value: fmtHours(stats.outsideHours),
+                  color: stats.outsideHours > 0 ? const Color(0xFFC87565) : muted,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildHistoryStatTile(
+                  label: 'Avg Score',
+                  value: stats.averageScore != null ? '${stats.averageScore}' : '--',
+                  color: stats.averageScore != null && stats.averageScore! < 0
+                      ? const Color(0xFFC87565)
+                      : ink,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHistoryStatTile({
+    required String label,
+    required String value,
+    required Color color,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFEDF1EE)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(fontSize: 9.5, color: Color(0xFF73827D), fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: color),
+          ),
+        ],
       ),
     );
   }

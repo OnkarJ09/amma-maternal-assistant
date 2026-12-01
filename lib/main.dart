@@ -10,9 +10,14 @@ import 'screens/device_screen.dart';
 import 'screens/overview_screen.dart';
 import 'screens/sandbox_screen.dart';
 import 'screens/trends_screen.dart';
+import 'services/amma_assistant_service.dart';
 import 'services/ble_service.dart';
 import 'services/calibration_service.dart';
+import 'services/kick_history_service.dart';
+import 'services/maternal_sleep_service.dart';
+import 'services/sleep_history_service.dart';
 import 'services/thingspeak_service.dart';
+import 'widgets/amma_chat_sheet.dart';
 import 'widgets/ble_scanner_sheet.dart';
 import 'widgets/session_summary_dialog.dart';
 import 'widgets/sync_settings_sheet.dart';
@@ -144,6 +149,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       });
     });
 
+    SleepHistoryService.instance.load().then((_) {
+      if (mounted) setState(() {});
+    });
     _fetchData();
     _startTimer();
   }
@@ -209,6 +217,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
           }
         }
       });
+      final sleepReport = MaternalSleepService.instance.calculateFromReadings(
+        bundle.readings,
+        activityReadings: bundle.activityReadings,
+      );
+      await SleepHistoryService.instance.recordReport(sleepReport);
+      if (mounted) setState(() {});
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -301,6 +315,41 @@ class _DashboardScreenState extends State<DashboardScreen> {
           setState(() => _staleThresholdMinutes = newMins);
         },
       ),
+    );
+  }
+
+  void _openAssistantChat() {
+    final calibration = widget.calibrationService ?? CalibrationService.instance;
+    final kickSummary = KickHistoryService().calculateSummary(
+      _readings,
+      piezoThreshold: calibration.piezoThreshold,
+      maternalMotionThreshold: calibration.motionThreshold,
+      enableFiltering: calibration.enableFiltering,
+      enablePiezoGate: calibration.enablePiezoGate,
+      enableMotionGate: calibration.enableMotionGate,
+    );
+    final sleepReport = MaternalSleepService.instance.calculateFromReadings(
+      _readings,
+      activityReadings: _activityReadings,
+    );
+    final weekSleepStats =
+        SleepHistoryService.instance.getStats(SleepHistoryPeriod.week);
+
+    final snapshot = AmmaContextSnapshot(
+      kickSummary: kickSummary,
+      sleepReport: sleepReport,
+      weekSleepStats: weekSleepStats,
+      latestReading: _readings.isNotEmpty ? _readings.last : null,
+      latestActivity:
+          _activityReadings.isNotEmpty ? _activityReadings.last : null,
+      isBleMode: _isBleMode,
+    );
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => AmmaChatSheet(contextSnapshot: snapshot),
     );
   }
 
@@ -493,6 +542,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ],
         ),
       ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _openAssistantChat,
+        backgroundColor: _teal,
+        foregroundColor: Colors.white,
+        elevation: 3,
+        icon: const Icon(Icons.auto_awesome_rounded, size: 20),
+        label: const Text(
+          'AMMA AI',
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+        ),
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentTab,
         onDestinationSelected: (idx) => setState(() => _currentTab = idx),
