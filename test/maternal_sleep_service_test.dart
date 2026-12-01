@@ -183,6 +183,85 @@ void main() {
       expect(report.napEpisode.fromTime, equals('1:15 PM'));
       expect(report.napEpisode.toTime, equals('2:15 PM'));
       expect(report.isCurrentlySleeping, isTrue);
+      expect(report.positivePoints, greaterThan(0));
+      expect(report.negativePoints, equals(0));
+    });
+
+    test('calculateFromReadings tracks outside-hours sleep with negative points', () {
+      final morningStart = DateTime(2026, 10, 22, 9, 0);
+      final morningLying = List.generate(
+        6,
+        (i) => ActivityReading(
+          entryId: 100 + i,
+          timestamp: morningStart.add(Duration(minutes: i * 18)),
+          activity: MaternalActivity.lying,
+          maternalMotionFlag: false,
+          leftEventFlag: false,
+          rightEventFlag: false,
+          combinedEventFlag: false,
+          combinedEventCount: 0,
+        ),
+      );
+
+      final report = service.calculateFromReadings(
+        const [],
+        activityReadings: morningLying,
+        referenceTime: DateTime(2026, 10, 22, 11, 0),
+      );
+
+      expect(report.hasData, isTrue);
+      expect(report.positivePoints, equals(0));
+      expect(report.negativePoints, lessThan(0));
+      expect(report.healthScore, lessThan(0));
+      expect(report.offScheduleSleepHours, greaterThan(1.0));
+      expect(report.offScheduleEpisode?.hasRecordedData, isTrue);
+      expect(report.offScheduleEpisode?.fromTime, equals('9:00 AM'));
+      expect(report.offScheduleEpisode?.toTime, equals('10:30 AM'));
+    });
+
+    test('calculateFromReadings combines +ve in-window points and -ve off-hours points', () {
+      final nightStart = DateTime(2026, 10, 21, 22, 30);
+      final eveningStart = DateTime(2026, 10, 22, 16, 0);
+
+      final nightActs = List.generate(
+        10,
+        (i) => ActivityReading(
+          entryId: i + 1,
+          timestamp: nightStart.add(Duration(minutes: i * 45)),
+          activity: MaternalActivity.lying,
+          maternalMotionFlag: false,
+          leftEventFlag: false,
+          rightEventFlag: false,
+          combinedEventFlag: false,
+          combinedEventCount: 0,
+        ),
+      );
+
+      final eveningActs = List.generate(
+        4,
+        (i) => ActivityReading(
+          entryId: 50 + i,
+          timestamp: eveningStart.add(Duration(minutes: i * 20)),
+          activity: MaternalActivity.lying,
+          maternalMotionFlag: false,
+          leftEventFlag: false,
+          rightEventFlag: false,
+          combinedEventFlag: false,
+          combinedEventCount: 0,
+        ),
+      );
+
+      final report = service.calculateFromReadings(
+        const [],
+        activityReadings: [...nightActs, ...eveningActs],
+        referenceTime: DateTime(2026, 10, 22, 17, 30),
+      );
+
+      expect(report.hasData, isTrue);
+      expect(report.positivePoints, greaterThan(0));
+      expect(report.negativePoints, lessThan(0));
+      expect(report.healthScore, equals(report.positivePoints + report.negativePoints));
+      expect(report.offScheduleSleepHours, closeTo(1.0, 0.05));
     });
   });
 }

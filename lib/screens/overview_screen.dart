@@ -814,12 +814,16 @@ class _OverviewScreenState extends State<OverviewScreen> {
                         height: 92,
                         child: CircularProgressIndicator(
                           value: report.hasData && report.healthScore != null
-                              ? report.healthScore! / 100.0
+                              ? (report.healthScore! / 100.0).clamp(0.0, 1.0)
                               : 0.0,
                           strokeWidth: 8.5,
                           backgroundColor: const Color(0xFFE2E8F0),
                           valueColor: AlwaysStoppedAnimation<Color>(
-                            report.hasData ? const Color(0xFF2F776B) : const Color(0xFF94A3B8),
+                            !report.hasData
+                                ? const Color(0xFF94A3B8)
+                                : ((report.healthScore ?? 0) < 0
+                                    ? const Color(0xFFC87565)
+                                    : const Color(0xFF2F776B)),
                           ),
                           strokeCap: StrokeCap.round,
                         ),
@@ -832,7 +836,11 @@ class _OverviewScreenState extends State<OverviewScreen> {
                             style: TextStyle(
                               fontSize: report.hasData ? 26 : 22,
                               fontWeight: FontWeight.w900,
-                              color: report.hasData ? ink : const Color(0xFF64748B),
+                              color: !report.hasData
+                                  ? const Color(0xFF64748B)
+                                  : ((report.healthScore ?? 0) < 0
+                                      ? const Color(0xFFC87565)
+                                      : ink),
                               height: 1.0,
                             ),
                           ),
@@ -878,6 +886,38 @@ class _OverviewScreenState extends State<OverviewScreen> {
                             ),
                           ),
                           if (report.hasData)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFE6F3EE),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                '+${report.positivePoints} in-window',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: teal,
+                                ),
+                              ),
+                            ),
+                          if (report.hasData && report.negativePoints < 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFEE2E2),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                '${report.negativePoints} off-hours',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFFC87565),
+                                ),
+                              ),
+                            ),
+                          if (report.hasData)
                             Text(
                               '• ${report.gyroStillnessPercent.toStringAsFixed(1)}% Still',
                               style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: muted),
@@ -912,12 +952,17 @@ class _OverviewScreenState extends State<OverviewScreen> {
                       ),
                       const SizedBox(height: 5),
                       _buildSleepDetailRow(
-                        Icons.shield_outlined,
-                        'Sleep > 3:30 PM',
-                        report.lateSleepHours > 0
-                            ? '${report.lateSleepHours.toStringAsFixed(1)}h'
-                            : (report.hasData ? 'None' : 'None Logged'),
-                        'Avoided',
+                        Icons.schedule_rounded,
+                        'Outside Hours',
+                        report.offScheduleEpisode != null &&
+                                report.offScheduleEpisode!.hasRecordedData
+                            ? '${report.offScheduleEpisode!.formattedInBedDuration} (${report.offScheduleEpisode!.formattedWindow})'
+                            : (report.lateSleepHours > 0
+                                ? '${report.lateSleepHours.toStringAsFixed(1)}h'
+                                : (report.hasData ? 'None' : 'None Logged')),
+                        report.negativePoints < 0
+                            ? '${report.negativePoints} pts'
+                            : '+0 pts',
                       ),
                       const SizedBox(height: 4),
                       _buildSleepDetailRow(

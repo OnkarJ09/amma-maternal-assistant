@@ -152,6 +152,10 @@ class MaternalSleepReport {
     required this.cycle,
     required this.nightEpisode,
     required this.napEpisode,
+    this.offScheduleEpisode,
+    this.offScheduleSleepHours = 0.0,
+    this.positivePoints = 0,
+    this.negativePoints = 0,
     required this.lateSleepHours,
     required this.gyroStillnessPercent,
     required this.meanAngularVelocity,
@@ -186,6 +190,18 @@ class MaternalSleepReport {
 
   /// Tracked afternoon nap episode
   final SleepEpisode napEpisode;
+
+  /// Tracked sleep episode outside specified circadian windows (7 AM–1 PM, 3 PM–10 PM)
+  final SleepEpisode? offScheduleEpisode;
+
+  /// Total hours of sleep detected outside specified circadian windows
+  final double offScheduleSleepHours;
+
+  /// Positive points earned from sleep inside specified circadian hours
+  final int positivePoints;
+
+  /// Negative points deducted for sleep outside specified circadian hours (<= 0)
+  final int negativePoints;
 
   /// Non-recommended late sleep after 3:30 PM (should be 0)
   final double lateSleepHours;
@@ -371,6 +387,9 @@ class MaternalSleepService {
       cycle: cycle,
       nightEpisode: nightEpisode,
       napEpisode: napEpisode,
+      offScheduleSleepHours: lateSleepHours,
+      positivePoints: finalScore,
+      negativePoints: lateSleepHours > 0 ? -(15.0 + lateSleepHours * 20.0).round() : 0,
       lateSleepHours: lateSleepHours,
       gyroStillnessPercent: 91.4,
       meanAngularVelocity: 0.0987,
@@ -490,6 +509,25 @@ class MaternalSleepService {
       return (hour == 15 && minute >= 30) || (hour > 15 && hour < 22);
     }).toList();
 
+    // Check for readings outside specified sleep hours (7 AM–1 PM & 3 PM–10 PM)
+    bool isSpecifiedHour(DateTime dt) =>
+        (dt.hour >= 22 || dt.hour < 7) || (dt.hour >= 13 && dt.hour < 15);
+
+    final offScheduleReadings = cycleReadings.where((r) {
+      if (isSpecifiedHour(r.timestamp)) return false;
+      final ml = r.accelMagnitude ?? r.mlMagnitude ?? 9.80;
+      final mr = r.mrMagnitude ?? ml;
+      final gyroMag = r.gyroMagnitude;
+      return gyroMag != null
+          ? gyroMag < 0.08
+          : ((ml - 10.68).abs() < 0.25 ||
+              ((ml - 9.80).abs() < 0.20 && (mr - 9.80).abs() < 0.20));
+    }).toList();
+
+    final offScheduleActivities = cycleActivities
+        .where((a) => !isSpecifiedHour(a.timestamp))
+        .toList();
+
     // IF NO SLEEP DATA EXISTS IN THE ACTIVE CYCLE (wearable offline all night):
     final nightLying = nightActivities
         .where((a) => a.activity == MaternalActivity.lying)
@@ -497,10 +535,18 @@ class MaternalSleepService {
     final napLying = napActivities
         .where((a) => a.activity == MaternalActivity.lying)
         .toList();
+    final offScheduleLying = offScheduleActivities
+        .where((a) => a.activity == MaternalActivity.lying)
+        .toList();
 
     final hasNightData = nightReadings.isNotEmpty || nightLying.isNotEmpty;
     final hasNapData = napReadings.isNotEmpty || napLying.isNotEmpty;
-    if (!hasNightData && !hasNapData && !fallbackToBenchmark) {
+    final hasOffScheduleData =
+        offScheduleLying.isNotEmpty || offScheduleReadings.length > 15;
+    if (!hasNightData &&
+        !hasNapData &&
+        !hasOffScheduleData &&
+        !fallbackToBenchmark) {
       final staleLabel = staleHours < 100
           ? 'ThingSpeak (${staleHours.toStringAsFixed(0)}h Stale)'
           : 'ThingSpeak (Offline)';
@@ -554,7 +600,9 @@ class MaternalSleepService {
     final measuredAz = targetReadings.isNotEmpty
         ? sumAz / targetReadings.length
         : 10.68;
-    final postureLabel = nightLying.isNotEmpty || napLying.isNotEmpty
+    final postureLabel = nightLying.isNotEmpty ||
+            napLying.isNotEmpty ||
+            offScheduleLying.isNotEmpty
         ? 'Lying Down (Classified)'
         : (measuredAz > 10.2
             ? 'Front-Up (Supine)'
@@ -571,16 +619,28 @@ class MaternalSleepService {
             postureLabel: 'Lying Down (Classified)',
             postureAz: measuredAz,
           )
-        : _evaluateEpisode(
-            title: 'Night Sleep',
-            episodeReadings: nightReadings,
-            fallbackInBedHours: defaultNightHours,
-            fallbackFrom: '10:15 PM',
-            fallbackTo: '06:30 AM',
-            channelStillness: measuredStillness,
-            channelAz: measuredAz,
-            channelPosture: postureLabel,
-          );
+        : (!hasNightData && !hasNapData
+            ? const SleepEpisode(
+                title: 'Night Sleep',
+                fromTime: '10:00 PM',
+                toTime: '07:00 AM',
+                inBedDurationHours: 0.0,
+                actualSleepDurationHours: 0.0,
+                gyroStillnessPercent: 0.0,
+                isActuallySleeping: false,
+                statusLabel: 'No In-Window Sleep',
+                hasRecordedData: false,
+              )
+            : _evaluateEpisode(
+                title: 'Night Sleep',
+                episodeReadings: nightReadings,
+                fallbackInBedHours: defaultNightHours,
+                fallbackFrom: '10:15 PM',
+                fallbackTo: '06:30 AM',
+                channelStillness: measuredStillness,
+                channelAz: measuredAz,
+                channelPosture: postureLabel,
+              ));
 
     // Evaluate nap episode (prefer Channel 2 Lying classifications when present)
     final napEpisode = napActivities.isNotEmpty
@@ -593,18 +653,67 @@ class MaternalSleepService {
             postureLabel: 'Lying Down (Classified)',
             postureAz: measuredAz,
           )
-        : _evaluateEpisode(
-            title: 'Afternoon Nap',
-            episodeReadings: napReadings,
-            fallbackInBedHours: defaultNapHours,
-            fallbackFrom: '01:15 PM',
-            fallbackTo: '02:30 PM',
-            channelStillness: measuredStillness * 0.98,
-            channelAz: measuredAz,
-            channelPosture: postureLabel,
-          );
+        : (!hasNightData && !hasNapData
+            ? const SleepEpisode(
+                title: 'Afternoon Nap',
+                fromTime: '01:00 PM',
+                toTime: '03:00 PM',
+                inBedDurationHours: 0.0,
+                actualSleepDurationHours: 0.0,
+                gyroStillnessPercent: 0.0,
+                isActuallySleeping: false,
+                statusLabel: 'No In-Window Nap',
+                hasRecordedData: false,
+              )
+            : _evaluateEpisode(
+                title: 'Afternoon Nap',
+                episodeReadings: napReadings,
+                fallbackInBedHours: defaultNapHours,
+                fallbackFrom: '01:15 PM',
+                fallbackTo: '02:30 PM',
+                channelStillness: measuredStillness * 0.98,
+                channelAz: measuredAz,
+                channelPosture: postureLabel,
+              ));
 
-    // Evaluate late sleep penalty (> 3:30 PM)
+    // Evaluate sleep outside specified hours (7 AM–1 PM & 3 PM–10 PM)
+    SleepEpisode? offScheduleEpisode;
+    double offScheduleSleepHours = 0.0;
+    if (offScheduleLying.isNotEmpty) {
+      offScheduleEpisode = _evaluateActivityEpisode(
+        title: 'Outside Hours',
+        allWindowActivities: offScheduleActivities,
+        lyingActivities: offScheduleLying,
+        fallbackFrom: 'Off-Schedule',
+        fallbackTo: 'Off-Schedule',
+        postureLabel: 'Lying Down (Classified)',
+        postureAz: measuredAz,
+      );
+      offScheduleSleepHours = offScheduleEpisode.inBedDurationHours;
+    } else if (offScheduleReadings.length > 15) {
+      final first = offScheduleReadings.first.timestamp;
+      final last = offScheduleReadings.last.timestamp;
+      final spanHours = max(
+        offScheduleReadings.length * 20.0 / 3600.0,
+        last.difference(first).inMinutes / 60.0,
+      );
+      offScheduleSleepHours = double.parse(spanHours.toStringAsFixed(2));
+      offScheduleEpisode = SleepEpisode(
+        title: 'Outside Hours',
+        fromTime: _formatTime(first),
+        toTime: _formatTime(last),
+        inBedDurationHours: offScheduleSleepHours,
+        actualSleepDurationHours: offScheduleSleepHours,
+        gyroStillnessPercent: 90.0,
+        isActuallySleeping: true,
+        statusLabel: 'Off-Schedule Sleep',
+        posture: postureLabel,
+        postureAz: measuredAz,
+        hasRecordedData: true,
+      );
+    }
+
+    // Evaluate late sleep penalty (> 3:30 PM) for backward compatibility
     double lateSleepHours = 0.0;
     if (lateActivities.isNotEmpty) {
       final lateLyingCount = lateActivities
@@ -650,18 +759,32 @@ class MaternalSleepService {
           : 'Awake / Active';
     }
 
-    // Calculate composite score
-    final nightScore = min(100.0, (nightEpisode.inBedDurationHours / 8.0) * 100.0);
-    final napScore = min(100.0, (napEpisode.inBedDurationHours / 1.25) * 100.0);
-    final latePenalty = lateSleepHours > 0 ? (15.0 + lateSleepHours * 60.0) : 0.0;
-    final hygieneScore = max(0.0, 100.0 - latePenalty);
-    final stillnessScore = nightEpisode.gyroStillnessPercent;
+    // Calculate composite score (+ve for in-window sleep, -ve for outside-hours sleep)
+    final hasInWindowSleep = hasNightData || hasNapData;
+    int positivePoints = 0;
+    if (hasInWindowSleep) {
+      final nightScore =
+          min(100.0, (nightEpisode.inBedDurationHours / 8.0) * 100.0);
+      final napScore =
+          min(100.0, (napEpisode.inBedDurationHours / 1.25) * 100.0);
+      final stillnessScore = nightEpisode.hasRecordedData
+          ? nightEpisode.gyroStillnessPercent
+          : (napEpisode.hasRecordedData
+              ? napEpisode.gyroStillnessPercent
+              : measuredStillness);
+      positivePoints = ((nightScore * 0.40) +
+              (napScore * 0.20) +
+              (100.0 * 0.15) +
+              (stillnessScore * 0.25))
+          .round()
+          .clamp(0, 100);
+    }
 
-    final composite = (nightScore * 0.40) +
-        (napScore * 0.20) +
-        (hygieneScore * 0.15) +
-        (stillnessScore * 0.25);
-    final finalScore = composite.round().clamp(0, 100);
+    final effectiveOffSchedule = max(offScheduleSleepHours, lateSleepHours);
+    final int negativePoints = effectiveOffSchedule > 0
+        ? -max(5, (15.0 + effectiveOffSchedule * 20.0).round())
+        : 0;
+    final int finalScore = (positivePoints + negativePoints).clamp(-100, 100);
 
     return MaternalSleepReport(
       healthScore: finalScore,
@@ -669,8 +792,20 @@ class MaternalSleepService {
       cycle: cycle,
       nightEpisode: nightEpisode,
       napEpisode: napEpisode,
+      offScheduleEpisode: offScheduleEpisode,
+      offScheduleSleepHours: offScheduleSleepHours,
+      positivePoints: positivePoints,
+      negativePoints: negativePoints,
       lateSleepHours: lateSleepHours,
-      gyroStillnessPercent: double.parse(nightEpisode.gyroStillnessPercent.toStringAsFixed(1)),
+      gyroStillnessPercent: double.parse(
+        (nightEpisode.hasRecordedData
+                ? nightEpisode.gyroStillnessPercent
+                : (napEpisode.hasRecordedData
+                    ? napEpisode.gyroStillnessPercent
+                    : (offScheduleEpisode?.gyroStillnessPercent ??
+                        measuredStillness)))
+            .toStringAsFixed(1),
+      ),
       meanAngularVelocity: targetReadings.isNotEmpty &&
               targetReadings.last.gyroMagnitude != null
           ? double.parse(
@@ -682,10 +817,16 @@ class MaternalSleepService {
       tossAndTurnShifts: shifts > 0 ? shifts : 28,
       clinicalRating: finalScore >= 90
           ? 'Optimal Circadian Rest'
-          : (finalScore >= 75 ? 'Good Rest' : 'Irregular Sleep Schedule'),
-      clinicalNotes: lateSleepHours > 0.0
-          ? 'Late sleep after 3:30 PM detected (${lateSleepHours.toStringAsFixed(1)}h). Recommended: avoid sleep after 3:30 PM to maintain nocturnal sleep drive.'
-          : 'Tracked from $effectiveSourceLabel: ${nightEpisode.formattedInBedDuration} night sleep (${nightEpisode.formattedWindow}) + ${napEpisode.formattedInBedDuration} afternoon nap (${napEpisode.formattedWindow}). Zero sleep after 3:30 PM.',
+          : (finalScore >= 75
+              ? 'Good Rest'
+              : (finalScore >= 0
+                  ? 'Irregular Sleep Schedule'
+                  : 'Off-Schedule Sleep Penalty')),
+      clinicalNotes: effectiveOffSchedule > 0.0
+          ? (lateSleepHours > 0.0
+              ? 'Late sleep after 3:30 PM detected (${lateSleepHours.toStringAsFixed(1)}h, $negativePoints pts). In-window sleep: +$positivePoints pts.'
+              : 'Sleep outside specified hours detected (${effectiveOffSchedule.toStringAsFixed(1)}h, $negativePoints pts). In-window sleep: +$positivePoints pts.')
+          : 'Tracked from $effectiveSourceLabel: ${nightEpisode.formattedInBedDuration} night sleep (${nightEpisode.formattedWindow}) + ${napEpisode.formattedInBedDuration} afternoon nap (${napEpisode.formattedWindow}). Zero off-schedule sleep (+$positivePoints pts).',
       deepRestPercent: 71.0,
       lightRestPercent: 20.4,
       shiftPercent: 8.6,
