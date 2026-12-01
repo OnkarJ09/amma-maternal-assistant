@@ -71,6 +71,33 @@ void main() {
 
       final urgentReply = await assistant.reply('Baby stopped moving, when to call doctor?', ctx);
       expect(urgentReply, contains('maternity emergency triage immediately'));
+
+      final greetingReply = await assistant.reply('Hello!', ctx);
+      expect(greetingReply, contains('100% on-device'));
+
+      final avoidFoodReply = await assistant.reply('Can I drink coffee or eat raw sushi?', ctx);
+      expect(avoidFoodReply, contains('Pregnancy Food & Drink Safety'));
+
+      final exerciseReply = await assistant.reply('Is walking or prenatal yoga safe?', ctx);
+      expect(exerciseReply, contains('Safe Movement & Exercise'));
+
+      final sleepPosReply = await assistant.reply('Which side should I sleep on?', ctx);
+      expect(sleepPosReply, contains('left side'));
+
+      final hiccupReply = await assistant.reply('Why is my baby having rhythmic hiccups?', ctx);
+      expect(hiccupReply, contains('Fetal Hiccups'));
+
+      final appReply = await assistant.reply('How do I export pdf report?', ctx);
+      expect(appReply, contains('AMMA App & Belt Guide'));
+
+      final followUpReply = await assistant.reply(
+        'tell me more',
+        ctx,
+        history: [
+          ChatMessage(text: 'Summarize my sleep score', isUser: true, timestamp: DateTime(2026, 12, 1, 23, 0)),
+        ],
+      );
+      expect(followUpReply, contains('How AMMA calculates your Sleep Health Score'));
     });
   });
 

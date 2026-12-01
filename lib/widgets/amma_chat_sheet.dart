@@ -71,7 +71,11 @@ class _AmmaChatSheetState extends State<AmmaChatSheet> {
     });
     _scrollToBottom();
 
-    final replyText = await _assistant.reply(trimmed, widget.contextSnapshot);
+    final replyText = await _assistant.reply(
+      trimmed,
+      widget.contextSnapshot,
+      history: List.of(_messages),
+    );
     if (!mounted) return;
 
     setState(() {
