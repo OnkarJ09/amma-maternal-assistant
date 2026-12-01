@@ -1,16 +1,47 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:printing/printing.dart';
 
 import '../models/monitoring_session.dart';
+import '../services/session_pdf_exporter.dart';
 
-class SessionSummaryDialog extends StatelessWidget {
+class SessionSummaryDialog extends StatefulWidget {
   const SessionSummaryDialog({
     super.key,
     required this.session,
   });
 
   final MonitoringSession session;
+
+  @override
+  State<SessionSummaryDialog> createState() => _SessionSummaryDialogState();
+}
+
+class _SessionSummaryDialogState extends State<SessionSummaryDialog> {
+  bool _exportingPdf = false;
+
+  MonitoringSession get session => widget.session;
+
+  Future<void> _exportPdf() async {
+    if (_exportingPdf) return;
+    setState(() => _exportingPdf = true);
+    try {
+      final bytes = await SessionPdfExporter.buildSessionPdf(session);
+      await Printing.sharePdf(
+        bytes: bytes,
+        filename: '${session.id}.pdf',
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not export PDF: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _exportingPdf = false);
+    }
+  }
 
   String _formatDuration(Duration d) {
     final hours = d.inHours;
@@ -167,10 +198,21 @@ class SessionSummaryDialog extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
                   Expanded(
-                    child: FilledButton(
-                      onPressed: () => Navigator.pop(context),
+                    child: FilledButton.icon(
+                      onPressed: _exportingPdf ? null : _exportPdf,
+                      icon: _exportingPdf
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.picture_as_pdf_rounded, size: 16),
+                      label: const Text('Export PDF'),
                       style: FilledButton.styleFrom(
                         backgroundColor: teal,
                         padding: const EdgeInsets.symmetric(vertical: 12),
@@ -178,10 +220,17 @@ class SessionSummaryDialog extends StatelessWidget {
                           borderRadius: BorderRadius.circular(12),
                         ),
                       ),
-                      child: const Text('Close'),
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Close', style: TextStyle(color: muted)),
+                ),
               ),
             ],
           ),

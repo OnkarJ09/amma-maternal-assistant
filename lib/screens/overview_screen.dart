@@ -1580,7 +1580,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
                       Text(
                         isRecording
                             ? '${widget.activeSession!.sampleCount} feeds recorded · In progress'
-                            : 'Record targeted 1–2 hr sessions with CSV export',
+                            : 'Record targeted 1–2 hr sessions with PDF & CSV export',
                         style: const TextStyle(fontSize: 11.5, color: muted),
                       ),
                     ],
