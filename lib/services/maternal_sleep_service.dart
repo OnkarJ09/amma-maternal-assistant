@@ -1,4 +1,5 @@
 import 'dart:math';
+import '../models/activity_reading.dart';
 import '../models/sensor_reading.dart';
 
 /// Represents a 24-hour daily maternal sleep tracking cycle.
@@ -404,6 +405,7 @@ class MaternalSleepService {
   /// rather than fabricating a completed sleep score.
   MaternalSleepReport calculateFromReadings(
     List<SensorReading> readings, {
+    List<ActivityReading> activityReadings = const [],
     DateTime? referenceTime,
     double defaultNightHours = 8.25,
     double defaultNapHours = 1.25,
@@ -412,12 +414,16 @@ class MaternalSleepService {
   }) {
     final now = referenceTime ?? DateTime.now();
     final cycle = DailySleepCycle.forDateTime(now);
+    final effectiveSourceLabel = activityReadings.isNotEmpty &&
+            defaultSourceLabel == 'ThingSpeak (3465279)'
+        ? 'ThingSpeak (3465279 + 3604886)'
+        : defaultSourceLabel;
 
-    if (readings.isEmpty) {
+    if (readings.isEmpty && activityReadings.isEmpty) {
       if (fallbackToBenchmark) {
         return getClinicalSleepReport(
           referenceTime: now,
-          sourceLabel: defaultSourceLabel,
+          sourceLabel: effectiveSourceLabel,
         );
       }
       return _buildOfflineReport(
@@ -429,7 +435,12 @@ class MaternalSleepService {
       );
     }
 
-    final lastLog = readings.last.timestamp;
+    final lastLog = readings.isNotEmpty
+        ? (activityReadings.isNotEmpty &&
+                activityReadings.last.timestamp.isAfter(readings.last.timestamp)
+            ? activityReadings.last.timestamp
+            : readings.last.timestamp)
+        : activityReadings.last.timestamp;
     final staleHours = max(0.0, now.difference(lastLog).inMinutes / 60.0);
     final isStale = staleHours > 4.0;
 
@@ -439,15 +450,30 @@ class MaternalSleepService {
              r.timestamp.isBefore(cycle.endTime.add(const Duration(seconds: 1)));
     }).toList();
 
+    final cycleActivities = activityReadings.where((a) {
+      return a.timestamp.isAfter(cycle.startTime.subtract(const Duration(seconds: 1))) &&
+             a.timestamp.isBefore(cycle.endTime.add(const Duration(seconds: 1)));
+    }).toList();
+
     // Check for readings specifically during the nocturnal window (10 PM to 7 AM)
     final nightReadings = cycleReadings.where((r) {
       final hour = r.timestamp.hour;
       return hour >= 22 || hour < 7;
     }).toList();
 
+    final nightActivities = cycleActivities.where((a) {
+      final hour = a.timestamp.hour;
+      return hour >= 22 || hour < 7;
+    }).toList();
+
     // Check for readings during afternoon nap window (1 PM to 3 PM)
     final napReadings = cycleReadings.where((r) {
       final hour = r.timestamp.hour;
+      return hour >= 13 && hour < 15;
+    }).toList();
+
+    final napActivities = cycleActivities.where((a) {
+      final hour = a.timestamp.hour;
       return hour >= 13 && hour < 15;
     }).toList();
 
@@ -458,9 +484,22 @@ class MaternalSleepService {
       return (hour == 15 && minute >= 30) || (hour > 15 && hour < 22);
     }).toList();
 
+    final lateActivities = cycleActivities.where((a) {
+      final hour = a.timestamp.hour;
+      final minute = a.timestamp.minute;
+      return (hour == 15 && minute >= 30) || (hour > 15 && hour < 22);
+    }).toList();
+
     // IF NO SLEEP DATA EXISTS IN THE ACTIVE CYCLE (wearable offline all night):
-    final hasNightData = nightReadings.isNotEmpty;
-    final hasNapData = napReadings.isNotEmpty;
+    final nightLying = nightActivities
+        .where((a) => a.activity == MaternalActivity.lying)
+        .toList();
+    final napLying = napActivities
+        .where((a) => a.activity == MaternalActivity.lying)
+        .toList();
+
+    final hasNightData = nightReadings.isNotEmpty || nightLying.isNotEmpty;
+    final hasNapData = napReadings.isNotEmpty || napLying.isNotEmpty;
     if (!hasNightData && !hasNapData && !fallbackToBenchmark) {
       final staleLabel = staleHours < 100
           ? 'ThingSpeak (${staleHours.toStringAsFixed(0)}h Stale)'
@@ -483,12 +522,16 @@ class MaternalSleepService {
     double? lastMl;
 
     for (final r in targetReadings) {
-      final ml = r.mlMagnitude ?? 9.80;
+      final ml = r.accelMagnitude ?? r.mlMagnitude ?? 9.80;
       final mr = r.mrMagnitude ?? ml;
-      sumAz += ml;
+      final azVal = r.az ?? ml;
+      sumAz += azVal;
 
-      final isStill = (ml - 10.68).abs() < 0.25 ||
-          ((ml - 9.80).abs() < 0.25 && (mr - 9.80).abs() < 0.25);
+      final gyroMag = r.gyroMagnitude;
+      final isStill = gyroMag != null
+          ? gyroMag < 0.08
+          : ((ml - 10.68).abs() < 0.25 ||
+              ((ml - 9.80).abs() < 0.25 && (mr - 9.80).abs() < 0.25));
       if (isStill) stillCount++;
 
       if (lastMl != null && (ml - lastMl).abs() > 0.4) {
@@ -499,60 +542,113 @@ class MaternalSleepService {
 
     final measuredStillness = targetReadings.isNotEmpty
         ? (stillCount / targetReadings.length) * 100.0
-        : 91.4;
+        : (cycleActivities.isNotEmpty
+            ? (cycleActivities
+                    .where((a) =>
+                        a.activity == MaternalActivity.lying &&
+                        !a.maternalMotionFlag)
+                    .length /
+                cycleActivities.length *
+                100.0)
+            : 91.4);
     final measuredAz = targetReadings.isNotEmpty
         ? sumAz / targetReadings.length
         : 10.68;
-    final postureLabel = measuredAz > 10.2
-        ? 'Front-Up (Supine)'
-        : (measuredAz > 9.0 ? 'Lateral Rest' : 'Upright');
+    final postureLabel = nightLying.isNotEmpty || napLying.isNotEmpty
+        ? 'Lying Down (Classified)'
+        : (measuredAz > 10.2
+            ? 'Front-Up (Supine)'
+            : (measuredAz > 9.0 ? 'Lateral Rest' : 'Upright'));
 
-    // Evaluate night episode
-    final nightEpisode = _evaluateEpisode(
-      title: 'Night Sleep',
-      episodeReadings: nightReadings,
-      fallbackInBedHours: defaultNightHours,
-      fallbackFrom: '10:15 PM',
-      fallbackTo: '06:30 AM',
-      channelStillness: measuredStillness,
-      channelAz: measuredAz,
-      channelPosture: postureLabel,
-    );
+    // Evaluate night episode (prefer Channel 2 Lying classifications when present)
+    final nightEpisode = nightActivities.isNotEmpty
+        ? _evaluateActivityEpisode(
+            title: 'Night Sleep',
+            allWindowActivities: nightActivities,
+            lyingActivities: nightLying,
+            fallbackFrom: '10:00 PM',
+            fallbackTo: '07:00 AM',
+            postureLabel: 'Lying Down (Classified)',
+            postureAz: measuredAz,
+          )
+        : _evaluateEpisode(
+            title: 'Night Sleep',
+            episodeReadings: nightReadings,
+            fallbackInBedHours: defaultNightHours,
+            fallbackFrom: '10:15 PM',
+            fallbackTo: '06:30 AM',
+            channelStillness: measuredStillness,
+            channelAz: measuredAz,
+            channelPosture: postureLabel,
+          );
 
-    // Evaluate nap episode
-    final napEpisode = _evaluateEpisode(
-      title: 'Afternoon Nap',
-      episodeReadings: napReadings,
-      fallbackInBedHours: defaultNapHours,
-      fallbackFrom: '01:15 PM',
-      fallbackTo: '02:30 PM',
-      channelStillness: measuredStillness * 0.98,
-      channelAz: measuredAz,
-      channelPosture: postureLabel,
-    );
+    // Evaluate nap episode (prefer Channel 2 Lying classifications when present)
+    final napEpisode = napActivities.isNotEmpty
+        ? _evaluateActivityEpisode(
+            title: 'Afternoon Nap',
+            allWindowActivities: napActivities,
+            lyingActivities: napLying,
+            fallbackFrom: '01:00 PM',
+            fallbackTo: '03:00 PM',
+            postureLabel: 'Lying Down (Classified)',
+            postureAz: measuredAz,
+          )
+        : _evaluateEpisode(
+            title: 'Afternoon Nap',
+            episodeReadings: napReadings,
+            fallbackInBedHours: defaultNapHours,
+            fallbackFrom: '01:15 PM',
+            fallbackTo: '02:30 PM',
+            channelStillness: measuredStillness * 0.98,
+            channelAz: measuredAz,
+            channelPosture: postureLabel,
+          );
 
     // Evaluate late sleep penalty (> 3:30 PM)
-    double lateSleepCount = 0;
-    for (final r in lateReadings) {
-      final ml = r.mlMagnitude ?? 9.80;
-      final mr = r.mrMagnitude ?? ml;
-      if ((ml - 10.68).abs() < 0.25 ||
-          ((ml - 9.80).abs() < 0.20 && (mr - 9.80).abs() < 0.20)) {
-        lateSleepCount++;
+    double lateSleepHours = 0.0;
+    if (lateActivities.isNotEmpty) {
+      final lateLyingCount = lateActivities
+          .where((a) =>
+              a.activity == MaternalActivity.lying && !a.maternalMotionFlag)
+          .length;
+      if (lateLyingCount > 3) {
+        lateSleepHours = (lateLyingCount * 20.0 / 3600.0).clamp(0.0, 2.0);
       }
+    } else {
+      double lateSleepCount = 0;
+      for (final r in lateReadings) {
+        final ml = r.mlMagnitude ?? 9.80;
+        final mr = r.mrMagnitude ?? ml;
+        if ((ml - 10.68).abs() < 0.25 ||
+            ((ml - 9.80).abs() < 0.20 && (mr - 9.80).abs() < 0.20)) {
+          lateSleepCount++;
+        }
+      }
+      lateSleepHours = lateSleepCount > 15
+          ? (lateSleepCount * 20.0 / 3600.0).clamp(0.0, 1.5)
+          : 0.0;
     }
-    final lateSleepHours = lateSleepCount > 15
-        ? (lateSleepCount * 20.0 / 3600.0).clamp(0.0, 1.5)
-        : 0.0;
 
-    // Real-time classification from latest reading
-    final latest = targetReadings.last;
-    final latestMl = latest.mlMagnitude ?? 9.80;
-    final latestGyroY = latest.mlY ?? 0.05;
-    final isStillNow = (latestMl - 10.68).abs() < 0.35 && latestGyroY.abs() < 0.25;
-    final currentActivity = isStillNow
-        ? 'Actually Sleeping (Tranquil Rest)'
-        : 'Awake / Active';
+    // Real-time classification from latest Channel 2 or Channel 1 reading
+    bool isStillNow = false;
+    String currentActivity = 'Awake / Active';
+    if (activityReadings.isNotEmpty) {
+      final latestAct = activityReadings.last;
+      isStillNow = latestAct.activity == MaternalActivity.lying &&
+          !latestAct.maternalMotionFlag;
+      currentActivity = isStillNow
+          ? 'Lying Down (Tranquil Rest)'
+          : latestAct.activity.displayLabel;
+    } else if (targetReadings.isNotEmpty) {
+      final latest = targetReadings.last;
+      final latestMl = latest.mlMagnitude ?? 9.80;
+      final latestGyroY = latest.mlY ?? 0.05;
+      isStillNow =
+          (latestMl - 10.68).abs() < 0.35 && latestGyroY.abs() < 0.25;
+      currentActivity = isStillNow
+          ? 'Actually Sleeping (Tranquil Rest)'
+          : 'Awake / Active';
+    }
 
     // Calculate composite score
     final nightScore = min(100.0, (nightEpisode.inBedDurationHours / 8.0) * 100.0);
@@ -575,7 +671,12 @@ class MaternalSleepService {
       napEpisode: napEpisode,
       lateSleepHours: lateSleepHours,
       gyroStillnessPercent: double.parse(nightEpisode.gyroStillnessPercent.toStringAsFixed(1)),
-      meanAngularVelocity: 0.0987,
+      meanAngularVelocity: targetReadings.isNotEmpty &&
+              targetReadings.last.gyroMagnitude != null
+          ? double.parse(
+              targetReadings.last.gyroMagnitude!.toStringAsFixed(4),
+            )
+          : 0.0987,
       posture: postureLabel,
       postureAz: double.parse(measuredAz.toStringAsFixed(2)),
       tossAndTurnShifts: shifts > 0 ? shifts : 28,
@@ -584,11 +685,11 @@ class MaternalSleepService {
           : (finalScore >= 75 ? 'Good Rest' : 'Irregular Sleep Schedule'),
       clinicalNotes: lateSleepHours > 0.0
           ? 'Late sleep after 3:30 PM detected (${lateSleepHours.toStringAsFixed(1)}h). Recommended: avoid sleep after 3:30 PM to maintain nocturnal sleep drive.'
-          : 'Tracked from ThingSpeak Channel 3465279: ${nightEpisode.formattedInBedDuration} night sleep (${nightEpisode.formattedWindow}) + ${napEpisode.formattedInBedDuration} afternoon nap (${napEpisode.formattedWindow}). Zero sleep after 3:30 PM.',
+          : 'Tracked from $effectiveSourceLabel: ${nightEpisode.formattedInBedDuration} night sleep (${nightEpisode.formattedWindow}) + ${napEpisode.formattedInBedDuration} afternoon nap (${napEpisode.formattedWindow}). Zero sleep after 3:30 PM.',
       deepRestPercent: 71.0,
       lightRestPercent: 20.4,
       shiftPercent: 8.6,
-      sourceLabel: defaultSourceLabel,
+      sourceLabel: effectiveSourceLabel,
       isClinicalBenchmark: false,
       isCurrentlySleeping: isStillNow,
       currentActivityState: currentActivity,
@@ -742,6 +843,77 @@ class MaternalSleepService {
           : 'Awake / Active Movement',
       posture: channelPosture,
       postureAz: sumAz / episodeReadings.length,
+      tossAndTurnShifts: shifts,
+      hasRecordedData: true,
+    );
+  }
+
+  static SleepEpisode _evaluateActivityEpisode({
+    required String title,
+    required List<ActivityReading> allWindowActivities,
+    required List<ActivityReading> lyingActivities,
+    required String fallbackFrom,
+    required String fallbackTo,
+    required String postureLabel,
+    required double postureAz,
+  }) {
+    if (lyingActivities.isEmpty) {
+      return SleepEpisode(
+        title: title,
+        fromTime: fallbackFrom,
+        toTime: fallbackTo,
+        inBedDurationHours: 0.0,
+        actualSleepDurationHours: 0.0,
+        gyroStillnessPercent: 0.0,
+        isActuallySleeping: false,
+        statusLabel: 'No Lying Posture Detected',
+        posture: allWindowActivities.isNotEmpty
+            ? allWindowActivities.last.activity.displayLabel
+            : 'Awake',
+        postureAz: postureAz,
+        tossAndTurnShifts: 0,
+        hasRecordedData: false,
+      );
+    }
+
+    final first = lyingActivities.first.timestamp;
+    final last = lyingActivities.last.timestamp;
+    final spanHours = max(1 / 60.0, last.difference(first).inMinutes / 60.0);
+
+    // Count tranquil lying samples (no maternal motion flag)
+    final tranquilCount =
+        lyingActivities.where((a) => !a.maternalMotionFlag).length;
+    final stillness = (tranquilCount / lyingActivities.length) * 100.0;
+
+    // Count posture/motion transitions within the lying window
+    int shifts = 0;
+    for (var i = 1; i < allWindowActivities.length; i++) {
+      if (allWindowActivities[i].activity !=
+              allWindowActivities[i - 1].activity ||
+          allWindowActivities[i].maternalMotionFlag !=
+              allWindowActivities[i - 1].maternalMotionFlag) {
+        shifts++;
+      }
+    }
+
+    // Actual sleep hours = tranquil lying intervals (each ThingSpeak Ch2 feed ~20s,
+    // or proportional to span when contiguous)
+    final actualSleepHours = spanHours * (stillness / 100.0);
+    final isActuallySleeping = stillness >= 75.0;
+
+    return SleepEpisode(
+      title: title,
+      fromTime: _formatTime(first),
+      toTime: _formatTime(last),
+      inBedDurationHours: double.parse(spanHours.toStringAsFixed(2)),
+      actualSleepDurationHours: double.parse(actualSleepHours.toStringAsFixed(2)),
+      gyroStillnessPercent: double.parse(stillness.toStringAsFixed(1)),
+      isActuallySleeping: isActuallySleeping,
+      statusLabel: isActuallySleeping
+          ? 'Lying Asleep (${stillness.toStringAsFixed(1)}% Still)'
+          : 'Lying / Restless Movement',
+      posture: postureLabel,
+      postureAz: postureAz,
       tossAndTurnShifts: shifts,
       hasRecordedData: true,
     );

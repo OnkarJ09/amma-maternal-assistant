@@ -2,6 +2,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../models/activity_reading.dart';
 import '../models/sensor_reading.dart';
 import '../services/calibration_service.dart';
 import '../services/signal_processor.dart';
@@ -11,10 +12,12 @@ class SandboxScreen extends StatefulWidget {
     super.key,
     required this.readings,
     required this.onRefresh,
+    this.activityReadings = const [],
     this.calibrationService,
   });
 
   final List<SensorReading> readings;
+  final List<ActivityReading> activityReadings;
   final Future<void> Function() onRefresh;
   final CalibrationService? calibrationService;
 
@@ -121,6 +124,8 @@ class _SandboxScreenState extends State<SandboxScreen> {
           _buildFilteredChartCard(report, teal, coral, ink, muted),
           const SizedBox(height: 16),
           _buildEventsTimelineCard(report, teal, coral, ink, muted),
+          const SizedBox(height: 16),
+          _buildActivityClassificationLogCard(teal, coral, ink, muted),
           const SizedBox(height: 16),
           _buildDisclaimerNotice(),
         ],
@@ -1088,6 +1093,149 @@ class _SandboxScreenState extends State<SandboxScreen> {
                             color: e.isCandidateKick ? teal : muted,
                             fontWeight: e.isCandidateKick ? FontWeight.w600 : FontWeight.w400,
                           ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActivityClassificationLogCard(
+    Color teal,
+    Color coral,
+    Color ink,
+    Color muted,
+  ) {
+    final logs = widget.activityReadings.reversed.toList();
+    final latest = logs.isNotEmpty ? logs.first : null;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Activity Classification Log',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                          color: Color(0xFF183A36),
+                        ),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'ESP32-S3 classifier telemetry (Channel 3604886)',
+                        style: TextStyle(fontSize: 11, color: Color(0xFF73827D)),
+                      ),
+                    ],
+                  ),
+                ),
+                if (latest != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: latest.activity == MaternalActivity.lying
+                          ? const Color(0xFFEEF2FF)
+                          : const Color(0xFFE6F3EE),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      latest.activity.shortLabel,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: latest.activity == MaternalActivity.lying
+                            ? const Color(0xFF4F46E5)
+                            : teal,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const Divider(height: 20),
+            if (logs.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: Center(
+                  child: Text(
+                    'No activity classification feeds received from Channel 3604886.',
+                    style: TextStyle(fontSize: 12, color: Color(0xFF73827D)),
+                  ),
+                ),
+              )
+            else
+              ...logs.take(15).map((entry) {
+                final time = DateFormat('MMM d, h:mm:ss a').format(entry.timestamp);
+                final isLying = entry.activity == MaternalActivity.lying;
+                final isMotion = entry.maternalMotionFlag || entry.activity.isActiveMotion;
+                final badgeColor = isLying
+                    ? const Color(0xFF4F46E5)
+                    : (isMotion ? coral : teal);
+                final icon = isLying
+                    ? Icons.bedtime_rounded
+                    : (isMotion
+                        ? Icons.directions_walk_rounded
+                        : Icons.accessibility_new_rounded);
+
+                final eventTags = <String>[
+                  if (entry.leftEventFlag) 'LE',
+                  if (entry.rightEventFlag) 'RE',
+                  if (entry.combinedEventFlag) 'CE#${entry.combinedEventCount}',
+                ];
+
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(
+                    children: [
+                      Icon(icon, color: badgeColor, size: 16),
+                      const SizedBox(width: 8),
+                      Text(
+                        time,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF183A36),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: badgeColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          entry.activity.shortLabel,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: badgeColor,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          [
+                            if (entry.maternalMotionFlag) 'Motion',
+                            if (eventTags.isNotEmpty) eventTags.join(' '),
+                            if (!entry.maternalMotionFlag && eventTags.isEmpty)
+                              entry.activity.displayLabel,
+                          ].join(' • '),
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11.5, color: muted),
                         ),
                       ),
                     ],

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'models/activity_reading.dart';
 import 'models/monitoring_session.dart';
 import 'models/sensor_reading.dart';
 import 'screens/about_screen.dart';
@@ -96,6 +97,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   late final ThingSpeakService _service;
   late final BleTelemetryService _bleService;
   List<SensorReading> _readings = [];
+  List<ActivityReading> _activityReadings = [];
   bool _loading = true;
   String? _error;
   DateTime? _lastFetched;
@@ -191,17 +193,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
 
     try {
-      final results = await _service.fetchReadings(results: 60);
+      final bundle = await _service.fetchAllTelemetry(results: 60);
       if (!mounted) return;
       setState(() {
-        _readings = results;
+        _readings = bundle.readings;
+        _activityReadings = bundle.activityReadings;
         _lastFetched = DateTime.now();
         _error = null;
         _countdown = _autoRefreshInterval > 0 ? _autoRefreshInterval : 0;
 
         // If recording a session, accumulate new readings
         if (_activeSession != null) {
-          for (final r in results) {
+          for (final r in bundle.readings) {
             _activeSession!.addReading(r);
           }
         }
@@ -449,6 +452,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           children: [
             OverviewScreen(
               readings: _readings,
+              activityReadings: _activityReadings,
               isLoading: _loading,
               error: _error,
               lastFetched: _lastFetched,
@@ -468,6 +472,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             SandboxScreen(
               readings: _readings,
+              activityReadings: _activityReadings,
               onRefresh: () => _fetchData(),
               calibrationService: widget.calibrationService,
             ),

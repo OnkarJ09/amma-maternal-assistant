@@ -4,6 +4,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../models/activity_reading.dart';
 import '../models/monitoring_session.dart';
 import '../models/sensor_reading.dart';
 import '../services/calibration_service.dart';
@@ -18,6 +19,7 @@ class OverviewScreen extends StatefulWidget {
     required this.error,
     required this.lastFetched,
     required this.onRefresh,
+    this.activityReadings = const [],
     this.staleThresholdMinutes = 2,
     this.activeSession,
     this.onStartSession,
@@ -28,6 +30,7 @@ class OverviewScreen extends StatefulWidget {
   });
 
   final List<SensorReading> readings;
+  final List<ActivityReading> activityReadings;
   final bool isLoading;
   final String? error;
   final DateTime? lastFetched;
@@ -668,7 +671,10 @@ class _OverviewScreenState extends State<OverviewScreen> {
     const muted = Color(0xFF73827D);
     const mint = Color(0xFFE6F3EE);
 
-    final report = MaternalSleepService.instance.calculateFromReadings(widget.readings);
+    final report = MaternalSleepService.instance.calculateFromReadings(
+      widget.readings,
+      activityReadings: widget.activityReadings,
+    );
 
     return Card(
       elevation: 0,
@@ -710,7 +716,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
                       ),
                       SizedBox(height: 2),
                       Text(
-                        'Longitudinal telemetry from ThingSpeak Channel 3465279',
+                        'Longitudinal telemetry from Channels 3465279 & 3604886',
                         style: TextStyle(fontSize: 11.5, color: muted),
                       ),
                     ],

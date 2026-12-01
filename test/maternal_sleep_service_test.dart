@@ -1,3 +1,4 @@
+import 'package:amma_app/models/activity_reading.dart';
 import 'package:amma_app/models/sensor_reading.dart';
 import 'package:amma_app/services/maternal_sleep_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -133,6 +134,55 @@ void main() {
       expect(report.lateSleepHours, greaterThan(0.0));
       expect(report.healthScore, lessThan(98));
       expect(report.clinicalNotes, contains('Late sleep after 3:30 PM detected'));
+    });
+
+    test('calculateFromReadings logs night and nap sleep from Channel 2 Lying classifications', () {
+      final nightStart = DateTime(2026, 10, 21, 22, 30);
+      final napStart = DateTime(2026, 10, 22, 13, 15);
+
+      final nightActs = List.generate(
+        10,
+        (i) => ActivityReading(
+          entryId: i + 1,
+          timestamp: nightStart.add(Duration(minutes: i * 45)),
+          activity: MaternalActivity.lying,
+          maternalMotionFlag: false,
+          leftEventFlag: false,
+          rightEventFlag: false,
+          combinedEventFlag: false,
+          combinedEventCount: 0,
+        ),
+      );
+
+      final napActs = List.generate(
+        5,
+        (i) => ActivityReading(
+          entryId: 20 + i,
+          timestamp: napStart.add(Duration(minutes: i * 15)),
+          activity: MaternalActivity.lying,
+          maternalMotionFlag: false,
+          leftEventFlag: false,
+          rightEventFlag: false,
+          combinedEventFlag: false,
+          combinedEventCount: 0,
+        ),
+      );
+
+      final report = service.calculateFromReadings(
+        const [],
+        activityReadings: [...nightActs, ...napActs],
+        referenceTime: DateTime(2026, 10, 22, 14, 30),
+      );
+
+      expect(report.hasData, isTrue);
+      expect(report.sourceLabel, contains('3604886'));
+      expect(report.nightEpisode.hasRecordedData, isTrue);
+      expect(report.nightEpisode.fromTime, equals('10:30 PM'));
+      expect(report.nightEpisode.isActuallySleeping, isTrue);
+      expect(report.napEpisode.hasRecordedData, isTrue);
+      expect(report.napEpisode.fromTime, equals('1:15 PM'));
+      expect(report.napEpisode.toTime, equals('2:15 PM'));
+      expect(report.isCurrentlySleeping, isTrue);
     });
   });
 }
