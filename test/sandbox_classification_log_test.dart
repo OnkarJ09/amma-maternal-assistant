@@ -1,10 +1,10 @@
 import 'package:amma_app/models/activity_reading.dart';
-import 'package:amma_app/screens/sandbox_screen.dart';
+import 'package:amma_app/screens/trends_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('SandboxScreen renders Activity Classification Log with timestamps',
+  testWidgets('TrendsScreen renders Activity Classification Log with timestamps',
       (tester) async {
     final activities = [
       ActivityReading(
@@ -32,7 +32,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SandboxScreen(
+          body: TrendsScreen(
             readings: const [],
             activityReadings: activities,
             onRefresh: () async {},

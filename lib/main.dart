@@ -467,12 +467,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             TrendsScreen(
               readings: _readings,
+              activityReadings: _activityReadings,
               onRefresh: () => _fetchData(),
               calibrationService: widget.calibrationService,
             ),
             SandboxScreen(
               readings: _readings,
-              activityReadings: _activityReadings,
               onRefresh: () => _fetchData(),
               calibrationService: widget.calibrationService,
             ),
